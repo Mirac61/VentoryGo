@@ -8,7 +8,6 @@ import (
 
 	"github.com/Mirac61/VentoryGo/backend/internal/httperror"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 const defaultCookieSecure = true
@@ -86,8 +85,7 @@ func (h *Handler) Logout(c *gin.Context) {
 }
 
 func (h *Handler) Me(c *gin.Context) {
-	value, _ := c.Get("user_id")
-	id, ok := value.(uuid.UUID)
+	id, ok := UserID(c)
 	if !ok {
 		httperror.WriteError(c, fmt.Errorf("user id in context is not a uuid"))
 		return

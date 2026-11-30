@@ -60,10 +60,14 @@ func (f *fakeMembershipStore) ActiveTenant(context.Context, uuid.UUID) (string, 
 	if f.err != nil {
 		return "", "", f.err
 	}
-	if f.role == "" {
-		return "tenant-test", RoleOwner, nil
+	tenantID, role := f.tenantID, f.role
+	if tenantID == "" {
+		tenantID = "tenant-test"
 	}
-	return f.tenantID, f.role, nil
+	if role == "" {
+		role = RoleOwner
+	}
+	return tenantID, role, nil
 }
 
 type fakeSessionStore struct {

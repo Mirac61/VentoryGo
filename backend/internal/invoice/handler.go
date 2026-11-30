@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Mirac61/VentoryGo/backend/internal/auth"
 	"github.com/Mirac61/VentoryGo/backend/internal/httperror"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
-	"github.com/google/uuid"
 )
 
 func init() {
@@ -38,23 +38,15 @@ func init() {
 }
 
 func tenantFromContext(c *gin.Context) (string, error) {
-	value, exists := c.Get("tenant_id")
-	if !exists {
-		return "", ErrMissingTenant
-	}
-	tenantID, ok := value.(string)
-	if !ok || tenantID == "" {
+	tenantID, ok := auth.TenantID(c)
+	if !ok {
 		return "", ErrMissingTenant
 	}
 	return tenantID, nil
 }
 
 func userFromContext(c *gin.Context) (string, error) {
-	value, exists := c.Get("user_id")
-	if !exists {
-		return "", ErrMissingUser
-	}
-	userID, ok := value.(uuid.UUID)
+	userID, ok := auth.UserID(c)
 	if !ok {
 		return "", ErrMissingUser
 	}

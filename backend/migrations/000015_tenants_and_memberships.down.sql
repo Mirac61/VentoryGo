@@ -71,7 +71,9 @@ SET owner_id = (
 -- Nach dem Rollback zaehlt der wiederhergestellte Eigentuemer, auch wenn
 -- created_by fehlt und die Rechnung einem Mitglied zugeordnet wurde.
 -- Die Nummer selbst traegt Jahr und Zaehlerstand, deshalb werden sie daraus
--- gelesen statt aus issued_at umgerechnet.
+-- gelesen statt aus issued_at umgerechnet. owner_id ist der endgueltige
+-- Aussteller: created_by, sonst der Fallback-Owner. So bekommt jeder User mit
+-- Rechnungen einen Zaehler, nicht nur der per ORDER BY gewaehlte Owner.
 CREATE TEMP TABLE issued_counters ON COMMIT DROP AS
 SELECT i.owner_id AS user_id,
        i.tenant_id,

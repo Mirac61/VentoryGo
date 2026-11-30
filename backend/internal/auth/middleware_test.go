@@ -35,6 +35,11 @@ func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore
 	r.GET("/api/auth/owner-only", RequireAuth(store, memberships, ttl, true), RequireOwner(), func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
+	r.GET("/api/auth/context", RequireAuth(store, memberships, ttl, true), func(c *gin.Context) {
+		tenantID, _ := TenantID(c)
+		role, _ := RoleFrom(c)
+		c.JSON(http.StatusOK, gin.H{"tenantId": tenantID, "role": role})
+	})
 	return r, store, memberships
 }
 
@@ -265,17 +270,40 @@ func TestMissingMembershipIsForbidden(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"code":"TENANT_REQUIRED"`)
 }
 
-func TestRequireOwnerAllowsOwnerAndRejectsMember(t *testing.T) {
-	r, _, memberships := authRouter(t, defaultSessionTTL)
+func TestRequireOwnerAllowsOwner(t *testing.T) {
+	r, _, _ := authRouter(t, defaultSessionTTL)
 	cookie := doLogin(t, r)
 
 	assert.Equal(t, http.StatusNoContent, do(r, http.MethodGet, "/api/auth/owner-only", cookie).Code)
+}
 
+func TestRequireOwnerRejectsMember(t *testing.T) {
+	r, _, memberships := authRouter(t, defaultSessionTTL)
+	cookie := doLogin(t, r)
 	memberships.role = RoleMember
+
 	rec := do(r, http.MethodGet, "/api/auth/owner-only", cookie)
 
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"code":"FORBIDDEN"`)
+}
+
+func TestActiveTenantLandsInContext(t *testing.T) {
+	r, _, memberships := authRouter(t, defaultSessionTTL)
+	memberships.tenantID = "tenant-42"
+	memberships.role = RoleMember
+	cookie := doLogin(t, r)
+
+	rec := do(r, http.MethodGet, "/api/auth/context", cookie)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body struct {
+		TenantID string `json:"tenantId"`
+		Role     Role   `json:"role"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "tenant-42", body.TenantID)
+	assert.Equal(t, RoleMember, body.Role)
 }
 
 func TestMeIsUnreachableWithoutMiddleware(t *testing.T) {

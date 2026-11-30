@@ -31,6 +31,8 @@ func RequireAuth(sessions SessionStore, memberships MembershipStore, ttl time.Du
 			c.Abort()
 			return
 		}
+		// Separate query on purpose: ActiveTenant stays its own store because the
+		// active tenant will later come from the session, not the single membership.
 		tenantID, role, err := memberships.ActiveTenant(c.Request.Context(), session.UserID)
 		if err != nil {
 			httperror.WriteError(c, err)
@@ -46,9 +48,9 @@ func RequireAuth(sessions SessionStore, memberships MembershipStore, ttl time.Du
 				setSessionCookie(c, token, int(ttl.Seconds()), cookieSecure)
 			}
 		}
-		c.Set("user_id", session.UserID)
-		c.Set("tenant_id", tenantID)
-		c.Set("role", role)
+		c.Set(string(userIDKey), session.UserID)
+		c.Set(string(tenantIDKey), tenantID)
+		c.Set(string(roleKey), role)
 		c.Next()
 	}
 }
@@ -57,7 +59,7 @@ func RequireAuth(sessions SessionStore, memberships MembershipStore, ttl time.Du
 // never reveals whether the target resource exists.
 func RequireOwner() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		role, ok := c.Get("role")
+		role, ok := RoleFrom(c)
 		if !ok || role != RoleOwner {
 			httperror.WriteError(c, ErrForbidden)
 			c.Abort()
