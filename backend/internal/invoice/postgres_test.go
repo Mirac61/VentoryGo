@@ -45,21 +45,21 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func createPostgresDraft(t *testing.T, s *Service, repo *PostgresRepository, owner string) Invoice {
+func createPostgresDraft(t *testing.T, s *Service, repo *PostgresRepository, tenant string) Invoice {
 	t.Helper()
 
-	created, err := s.Create(draftInvoice(), owner)
+	created, err := s.Create(draftInvoice(), tenant)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = repo.Delete(created.ID, owner) })
+	t.Cleanup(func() { _ = repo.Delete(created.ID, tenant) })
 	return created
 }
 
-func readCounter(t *testing.T, pool *pgxpool.Pool, owner string, year int) int {
+func readCounter(t *testing.T, pool *pgxpool.Pool, tenant string, year int) int {
 	t.Helper()
 
 	var counter int
 	err := pool.QueryRow(context.Background(),
-		`SELECT counter FROM invoice_counters WHERE owner_id = $1 AND year = $2`, owner, year).Scan(&counter)
+		`SELECT counter FROM invoice_counters WHERE tenant_id = $1 AND year = $2`, tenant, year).Scan(&counter)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0
 	}
@@ -90,7 +90,7 @@ func yearOf(t *testing.T, number string) int {
 func TestPostgresGetByID(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	invoice := Invoice{
 		ID:            uuid.NewString(),
@@ -103,11 +103,11 @@ func TestPostgresGetByID(t *testing.T) {
 		},
 	}
 
-	created, err := repo.Create(invoice, owner)
+	created, err := repo.Create(invoice, tenant)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = repo.Delete(created.ID, owner) })
+	t.Cleanup(func() { _ = repo.Delete(created.ID, tenant) })
 
-	fetched, err := repo.GetByID(created.ID, owner)
+	fetched, err := repo.GetByID(created.ID, tenant)
 	require.NoError(t, err)
 	require.NotNil(t, fetched.InvoiceNumber)
 	assert.Equal(t, *created.InvoiceNumber, *fetched.InvoiceNumber)
@@ -121,29 +121,29 @@ func TestPostgresGetByID_VatExemptRoundtrip(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	invoice := draftInvoice()
 	invoice.VatExempt = true
 	invoice.Items[0].VatRate = 0
 
-	created, err := s.Create(invoice, owner)
+	created, err := s.Create(invoice, tenant)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = repo.Delete(created.ID, owner) })
+	t.Cleanup(func() { _ = repo.Delete(created.ID, tenant) })
 	require.True(t, created.VatExempt)
 
-	fetched, err := repo.GetByID(created.ID, owner)
+	fetched, err := repo.GetByID(created.ID, tenant)
 	require.NoError(t, err)
 	assert.True(t, fetched.VatExempt, "vat_exempt must survive a write/read roundtrip")
 
 	updated, err := repo.Update(created.ID, func(invoice Invoice, _ Numbering, _ func(time.Time) (int, error)) (Invoice, error) {
 		invoice.VatExempt = false
 		return invoice, nil
-	}, owner)
+	}, tenant)
 	require.NoError(t, err)
 	assert.False(t, updated.VatExempt)
 
-	fetchedAgain, err := repo.GetByID(created.ID, owner)
+	fetchedAgain, err := repo.GetByID(created.ID, tenant)
 	require.NoError(t, err)
 	assert.False(t, fetchedAgain.VatExempt, "unsetting the flag must persist too")
 }
@@ -152,12 +152,12 @@ func TestPostgresGetByID_DraftReturnsNilInvoiceNumber(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
-	created := createPostgresDraft(t, s, repo, owner)
+	created := createPostgresDraft(t, s, repo, tenant)
 	require.Nil(t, created.InvoiceNumber)
 
-	fetched, err := repo.GetByID(created.ID, owner)
+	fetched, err := repo.GetByID(created.ID, tenant)
 
 	require.NoError(t, err)
 	assert.Nil(t, fetched.InvoiceNumber, `the empty column must read back as nil, not as a pointer to ""`)
@@ -167,15 +167,15 @@ func TestPostgresCreate_IgnoresClientSuppliedInvoiceNumber(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	const supplied = "INV-2026-9999"
 	draft := draftInvoice()
 	draft.InvoiceNumber = new(supplied)
 
-	created, err := s.Create(draft, owner)
+	created, err := s.Create(draft, tenant)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = repo.Delete(created.ID, owner) })
+	t.Cleanup(func() { _ = repo.Delete(created.ID, tenant) })
 
 	assert.Nil(t, created.InvoiceNumber)
 
@@ -194,14 +194,14 @@ func TestPostgresIssue_ConcurrentDrawsDistinctNumbers(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	const workers = 50
 	const year = 2996
 
 	drafts := make([]Invoice, 0, workers)
 	for range workers {
-		drafts = append(drafts, createPostgresDraft(t, s, repo, owner))
+		drafts = append(drafts, createPostgresDraft(t, s, repo, tenant))
 	}
 	s.now = func() time.Time {
 		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
@@ -213,7 +213,7 @@ func TestPostgresIssue_ConcurrentDrawsDistinctNumbers(t *testing.T) {
 	var wg sync.WaitGroup
 	for i, draft := range drafts {
 		wg.Go(func() {
-			issued, err := s.Issue(draft.ID, owner)
+			issued, err := s.Issue(draft.ID, tenant)
 			if err != nil {
 				errs[i] = err
 				return
@@ -247,12 +247,12 @@ func TestPostgresIssue_RollbackDoesNotConsumeNumber(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	const year = 2995
 
-	failing := createPostgresDraft(t, s, repo, owner)
-	next := createPostgresDraft(t, s, repo, owner)
+	failing := createPostgresDraft(t, s, repo, tenant)
+	next := createPostgresDraft(t, s, repo, tenant)
 
 	issuedAt := time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
 	s.now = func() time.Time { return issuedAt }
@@ -263,17 +263,17 @@ func TestPostgresIssue_RollbackDoesNotConsumeNumber(t *testing.T) {
 			return Invoice{}, err
 		}
 		return Invoice{}, boom
-	}, owner)
+	}, tenant)
 	require.ErrorIs(t, err, boom)
 
-	assert.Equal(t, 0, readCounter(t, pool, owner, year), "a rolled back issue must give the counter value back")
+	assert.Equal(t, 0, readCounter(t, pool, tenant, year), "a rolled back issue must give the counter value back")
 
-	unchanged, err := repo.GetByID(failing.ID, owner)
+	unchanged, err := repo.GetByID(failing.ID, tenant)
 	require.NoError(t, err)
 	assert.Equal(t, StatusDraft, unchanged.Status)
 	assert.Nil(t, unchanged.InvoiceNumber)
 
-	issued, err := s.Issue(next.ID, owner)
+	issued, err := s.Issue(next.ID, tenant)
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
 	assert.Equal(t, 1, counterOf(t, *issued.InvoiceNumber), "the next issue gets the number the failed one drew")
@@ -283,23 +283,23 @@ func TestPostgresIssue_ResetsCounterOnNewYear(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	const oldYear, newYear = 2999, 3000
 
-	last := createPostgresDraft(t, s, repo, owner)
-	first := createPostgresDraft(t, s, repo, owner)
+	last := createPostgresDraft(t, s, repo, tenant)
+	first := createPostgresDraft(t, s, repo, tenant)
 
 	s.now = func() time.Time {
 		return time.Date(oldYear, 12, 31, 23, 59, 0, 0, DefaultNumbering().Location)
 	}
-	issuedLast, err := s.Issue(last.ID, owner)
+	issuedLast, err := s.Issue(last.ID, tenant)
 	require.NoError(t, err)
 
 	s.now = func() time.Time {
 		return time.Date(newYear, 1, 1, 0, 1, 0, 0, DefaultNumbering().Location)
 	}
-	issuedFirst, err := s.Issue(first.ID, owner)
+	issuedFirst, err := s.Issue(first.ID, tenant)
 	require.NoError(t, err)
 
 	require.NotNil(t, issuedLast.InvoiceNumber)
@@ -309,7 +309,7 @@ func TestPostgresIssue_ResetsCounterOnNewYear(t *testing.T) {
 
 	// Read back from the database so the stored issued_at is what gets compared.
 	for _, id := range []string{last.ID, first.ID} {
-		stored, err := repo.GetByID(id, owner)
+		stored, err := repo.GetByID(id, tenant)
 		require.NoError(t, err)
 		require.NotNil(t, stored.InvoiceNumber)
 		assert.Equalf(t, yearOf(t, *stored.InvoiceNumber), stored.IssuedAt.In(DefaultNumbering().Location).Year(),
@@ -321,37 +321,37 @@ func TestPostgresIssue_NewYearInConfiguredZoneWhileServerIsStillInOldYear(t *tes
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	const oldYear, newYear = 2997, 2998
 
-	draft := createPostgresDraft(t, s, repo, owner)
+	draft := createPostgresDraft(t, s, repo, tenant)
 
 	// 23:30 UTC on New Year's Eve is already 00:30 on January 1st in Berlin.
 	s.now = func() time.Time {
 		return time.Date(oldYear, 12, 31, 23, 30, 0, 0, time.UTC)
 	}
-	issued, err := s.Issue(draft.ID, owner)
+	issued, err := s.Issue(draft.ID, tenant)
 	require.NoError(t, err)
 
 	require.NotNil(t, issued.InvoiceNumber)
 	assert.Equal(t, "INV-2998-0001", *issued.InvoiceNumber)
-	assert.Equal(t, 0, readCounter(t, pool, owner, oldYear), "the old year must not be touched")
-	assert.Equal(t, 1, readCounter(t, pool, owner, newYear))
+	assert.Equal(t, 0, readCounter(t, pool, tenant, oldYear), "the old year must not be touched")
+	assert.Equal(t, 1, readCounter(t, pool, tenant, newYear))
 }
 
 func TestPostgresPartialUpdate_TitleRoundtrip(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	created := createPostgresDraft(t, s, repo, owner)
+	tenant := seedTenant(t, pool)
+	created := createPostgresDraft(t, s, repo, tenant)
 
 	title := "Projekt Hafen"
-	_, err := s.PartialUpdate(created.ID, InvoicePatch{Title: &title}, owner)
+	_, err := s.PartialUpdate(created.ID, InvoicePatch{Title: &title}, tenant)
 	require.NoError(t, err)
 
-	fetched, err := repo.GetByID(created.ID, owner)
+	fetched, err := repo.GetByID(created.ID, tenant)
 	require.NoError(t, err)
 	assert.Equal(t, title, fetched.Title)
 }

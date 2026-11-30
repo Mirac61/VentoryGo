@@ -35,7 +35,7 @@ func draftInvoice() Invoice {
 }
 
 func seedDraftInvoice(t *testing.T, s *Service) Invoice {
-	created, err := s.Create(draftInvoice(), testOwner)
+	created, err := s.Create(draftInvoice(), testTenant)
 	require.NoError(t, err)
 	return created
 }
@@ -45,7 +45,7 @@ func seedIssuedInvoice(t *testing.T, repo *Repository) Invoice {
 		ID:     "issued-1",
 		Status: StatusIssued,
 		Items:  []LineItem{{Description: "Beratung", Quantity: scaledQuantity(1), UnitPrice: 100, VatRate: 1900}},
-	}, testOwner)
+	}, testTenant)
 	require.NoError(t, err)
 	return created
 }
@@ -55,7 +55,7 @@ func TestPartialUpdate_NotesOnly_LeavesOtherFieldsUnchanged(t *testing.T) {
 	created := seedDraftInvoice(t, s)
 
 	newNotes := "Bitte bis Ende des Monats zahlen"
-	updated, err := s.PartialUpdate(created.ID, InvoicePatch{Notes: &newNotes}, testOwner)
+	updated, err := s.PartialUpdate(created.ID, InvoicePatch{Notes: &newNotes}, testTenant)
 
 	require.NoError(t, err)
 	assert.Equal(t, newNotes, updated.Notes)
@@ -94,7 +94,7 @@ func TestPartialUpdate_RecalculatesTotals(t *testing.T) {
 			created := seedDraftInvoice(t, s)
 
 			patch := InvoicePatch{Items: &test.items}
-			updated, err := s.PartialUpdate(created.ID, patch, testOwner)
+			updated, err := s.PartialUpdate(created.ID, patch, testTenant)
 
 			require.NoError(t, err)
 			assert.Equal(t, test.wantNet, updated.NetTotal)
@@ -108,7 +108,7 @@ func TestPartialUpdate_UnknownID_ReturnsNotFound(t *testing.T) {
 	s := newTestService()
 
 	notes := "egal"
-	_, err := s.PartialUpdate("does-not-exist", InvoicePatch{Notes: &notes}, testOwner)
+	_, err := s.PartialUpdate("does-not-exist", InvoicePatch{Notes: &notes}, testTenant)
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -116,7 +116,7 @@ func TestPartialUpdate_UnknownID_ReturnsNotFound(t *testing.T) {
 func TestCreate_DraftHasNoInvoiceNumber(t *testing.T) {
 	s := newTestService()
 
-	created, err := s.Create(draftInvoice(), testOwner)
+	created, err := s.Create(draftInvoice(), testTenant)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusDraft, created.Status)
@@ -129,7 +129,7 @@ func TestCreate_IgnoresClientSuppliedInvoiceNumber(t *testing.T) {
 	draft := draftInvoice()
 	draft.InvoiceNumber = new("INV-2026-0001")
 
-	created, err := s.Create(draft, testOwner)
+	created, err := s.Create(draft, testTenant)
 
 	require.NoError(t, err)
 	assert.Nil(t, created.InvoiceNumber, "the number is server owned and must be discarded on create")
@@ -144,7 +144,7 @@ func TestUpdate_PreservesServerManagedFields(t *testing.T) {
 	tampered.InvoiceNumber = new("HACKED-001")
 	tampered.CreatedAt = time.Time{}
 
-	updated, err := s.Update(created.ID, tampered, testOwner)
+	updated, err := s.Update(created.ID, tampered, testTenant)
 
 	require.NoError(t, err)
 	assert.Equal(t, created.Status, updated.Status)
@@ -157,24 +157,24 @@ func TestUpdate_IssuedNumberSurvivesTampering(t *testing.T) {
 	s := NewService(repo)
 	created := seedDraftInvoice(t, s)
 
-	issued, err := s.Issue(created.ID, testOwner)
+	issued, err := s.Issue(created.ID, testTenant)
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
 
 	// Drop back to draft behind the service's back, so the number is preserved
 	// for its own sake and not just because the status check rejects the call.
-	stored, err := repo.GetByID(issued.ID, testOwner)
+	stored, err := repo.GetByID(issued.ID, testTenant)
 	require.NoError(t, err)
 	stored.Status = StatusDraft
 	_, err = repo.Update(stored.ID, func(Invoice, Numbering, func(time.Time) (int, error)) (Invoice, error) {
 		return stored, nil
-	}, testOwner)
+	}, testTenant)
 	require.NoError(t, err)
 
 	tampered := stored
 	tampered.InvoiceNumber = new("HACKED-001")
 
-	updated, err := s.Update(stored.ID, tampered, testOwner)
+	updated, err := s.Update(stored.ID, tampered, testTenant)
 
 	require.NoError(t, err)
 	require.NotNil(t, updated.InvoiceNumber)
@@ -186,7 +186,7 @@ func TestUpdate_NonDraft_ReturnsNotUpdatable(t *testing.T) {
 	s := NewService(repo)
 	issued := seedIssuedInvoice(t, repo)
 
-	_, err := s.Update(issued.ID, issued, testOwner)
+	_, err := s.Update(issued.ID, issued, testTenant)
 
 	assert.ErrorIs(t, err, ErrNotUpdatable)
 }
@@ -197,7 +197,7 @@ func TestPartialUpdate_NonDraft_ReturnsNotUpdatable(t *testing.T) {
 	issued := seedIssuedInvoice(t, repo)
 
 	notes := "egal"
-	_, err := s.PartialUpdate(issued.ID, InvoicePatch{Notes: &notes}, testOwner)
+	_, err := s.PartialUpdate(issued.ID, InvoicePatch{Notes: &notes}, testTenant)
 
 	assert.ErrorIs(t, err, ErrNotUpdatable)
 }
@@ -207,7 +207,7 @@ func TestDelete_NonDraft_ReturnsNotDeletable(t *testing.T) {
 	s := NewService(repo)
 	issued := seedIssuedInvoice(t, repo)
 
-	err := s.Delete(issued.ID, testOwner)
+	err := s.Delete(issued.ID, testTenant)
 
 	assert.ErrorIs(t, err, ErrNotDeletable)
 }
@@ -216,10 +216,10 @@ func TestDelete_Draft_Succeeds(t *testing.T) {
 	s := newTestService()
 	created := seedDraftInvoice(t, s)
 
-	err := s.Delete(created.ID, testOwner)
+	err := s.Delete(created.ID, testTenant)
 	require.NoError(t, err)
 
-	_, getErr := s.GetByID(created.ID, testOwner)
+	_, getErr := s.GetByID(created.ID, testTenant)
 	assert.ErrorIs(t, getErr, ErrNotFound)
 }
 
@@ -228,7 +228,7 @@ func TestPartialUpdate_InvalidData_ReturnsInvalidInput(t *testing.T) {
 	created := seedDraftInvoice(t, s)
 
 	items := []LineItem{{Description: "X", Quantity: scaledQuantity(-1), UnitPrice: 10}}
-	_, err := s.PartialUpdate(created.ID, InvoicePatch{Items: &items}, testOwner)
+	_, err := s.PartialUpdate(created.ID, InvoicePatch{Items: &items}, testTenant)
 
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -242,7 +242,7 @@ func TestCreate_InvoiceTotalOverflow_ReturnsInvalidInput(t *testing.T) {
 		items[i] = LineItem{Description: "X", Quantity: huge, UnitPrice: 1000, VatRate: 0}
 	}
 
-	_, err := s.Create(Invoice{Items: items}, testOwner)
+	_, err := s.Create(Invoice{Items: items}, testTenant)
 
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -254,7 +254,7 @@ func TestUpdate_InvalidData_ReturnsInvalidInput(t *testing.T) {
 	replacement := created
 	replacement.Items[0].VatRate = -1
 
-	_, err := s.Update(created.ID, replacement, testOwner)
+	_, err := s.Update(created.ID, replacement, testTenant)
 
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -266,7 +266,7 @@ func TestUpdate_InvalidVatRate_ReturnsInvalidInput(t *testing.T) {
 	replacement := created
 	replacement.Items[0].VatRate = -1
 
-	_, err := s.Update(created.ID, replacement, testOwner)
+	_, err := s.Update(created.ID, replacement, testTenant)
 
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -275,7 +275,7 @@ func TestIssue_Draft_SetsNumberAndTimestamp(t *testing.T) {
 	s := newTestService()
 	created := seedDraftInvoice(t, s)
 
-	issued, err := s.Issue(created.ID, testOwner)
+	issued, err := s.Issue(created.ID, testTenant)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusIssued, issued.Status)
@@ -289,9 +289,9 @@ func TestIssue_AssignsSequentialNumbers(t *testing.T) {
 	first := seedDraftInvoice(t, s)
 	second := seedDraftInvoice(t, s)
 
-	a, err := s.Issue(first.ID, testOwner)
+	a, err := s.Issue(first.ID, testTenant)
 	require.NoError(t, err)
-	b, err := s.Issue(second.ID, testOwner)
+	b, err := s.Issue(second.ID, testTenant)
 	require.NoError(t, err)
 
 	require.NotNil(t, a.InvoiceNumber)
@@ -304,10 +304,10 @@ func TestIssue_AlreadyIssued_ReturnsInvalidTransition(t *testing.T) {
 	s := newTestService()
 	created := seedDraftInvoice(t, s)
 
-	_, err := s.Issue(created.ID, testOwner)
+	_, err := s.Issue(created.ID, testTenant)
 	require.NoError(t, err)
 
-	_, err = s.Issue(created.ID, testOwner)
+	_, err = s.Issue(created.ID, testTenant)
 	assert.ErrorIs(t, err, ErrInvalidTransition)
 }
 
@@ -361,10 +361,10 @@ func TestIssue_MissingRequiredFields_ReturnsAllMissingAtOnce(t *testing.T) {
 
 			replacement := created
 			test.mutate(&replacement)
-			_, err := s.Update(created.ID, replacement, testOwner)
+			_, err := s.Update(created.ID, replacement, testTenant)
 			require.NoError(t, err)
 
-			issued, err := s.Issue(created.ID, testOwner)
+			issued, err := s.Issue(created.ID, testTenant)
 
 			if test.wantMissing == nil {
 				assert.NoError(t, err)
@@ -396,10 +396,10 @@ func TestIssue_EmptyCurrency_ReturnsMissingCurrency(t *testing.T) {
 		},
 		Recipient: Contact{Name: "Recipient GmbH", Street: "Nebenstr. 2", Zip: "70174", City: "Stuttgart", Country: "DE"},
 		Items:     []LineItem{{Description: "Beratung", Quantity: scaledQuantity(1), UnitPrice: 100, VatRate: 1900}},
-	}, testOwner)
+	}, testTenant)
 	require.NoError(t, err)
 
-	_, err = s.Issue(created.ID, testOwner)
+	_, err = s.Issue(created.ID, testTenant)
 
 	var appErr *httperror.Error
 	require.True(t, errors.As(err, &appErr), "expected *httperror.Error, got %T: %v", err, err)
@@ -415,11 +415,11 @@ func TestUpdate_OmittedCurrency_DefaultsToEUR(t *testing.T) {
 	replacement := created
 	replacement.Currency = "" // client PUT that omits currency must not wipe it
 
-	updated, err := s.Update(created.ID, replacement, testOwner)
+	updated, err := s.Update(created.ID, replacement, testTenant)
 	require.NoError(t, err)
 	assert.Equal(t, "EUR", updated.Currency)
 
-	issued, err := s.Issue(updated.ID, testOwner)
+	issued, err := s.Issue(updated.ID, testTenant)
 	require.NoError(t, err)
 	assert.Equal(t, "EUR", issued.Currency)
 }
@@ -429,14 +429,14 @@ func TestUpdate_OmittedCurrency_PreservesNonEURCurrency(t *testing.T) {
 	created := seedDraftInvoice(t, s)
 
 	created.Currency = "USD"
-	created, err := s.Update(created.ID, created, testOwner)
+	created, err := s.Update(created.ID, created, testTenant)
 	require.NoError(t, err)
 	require.Equal(t, "USD", created.Currency)
 
 	replacement := created
 	replacement.Currency = "" // client PUT that omits currency must not reset it to EUR
 
-	updated, err := s.Update(created.ID, replacement, testOwner)
+	updated, err := s.Update(created.ID, replacement, testTenant)
 	require.NoError(t, err)
 	assert.Equal(t, "USD", updated.Currency)
 }
@@ -444,7 +444,7 @@ func TestUpdate_OmittedCurrency_PreservesNonEURCurrency(t *testing.T) {
 func TestIssue_UnknownID_ReturnsNotFound(t *testing.T) {
 	s := newTestService()
 
-	_, err := s.Issue("does-not-exist", testOwner)
+	_, err := s.Issue("does-not-exist", testTenant)
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -453,11 +453,11 @@ func TestIssue_ThenUpdate_ReturnsNotUpdatable(t *testing.T) {
 	s := newTestService()
 	created := seedDraftInvoice(t, s)
 
-	issued, err := s.Issue(created.ID, testOwner)
+	issued, err := s.Issue(created.ID, testTenant)
 	require.NoError(t, err)
 
 	notes := "zu spät"
-	_, err = s.PartialUpdate(issued.ID, InvoicePatch{Notes: &notes}, testOwner)
+	_, err = s.PartialUpdate(issued.ID, InvoicePatch{Notes: &notes}, testTenant)
 
 	assert.ErrorIs(t, err, ErrNotUpdatable)
 }
@@ -471,7 +471,7 @@ func TestIssue_NumberAndIssuedAtAgreeOnTheYear(t *testing.T) {
 		return time.Date(2025, 12, 31, 23, 59, 59, 0, time.UTC)
 	}
 
-	issued, err := s.Issue(created.ID, testOwner)
+	issued, err := s.Issue(created.ID, testTenant)
 
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
@@ -479,27 +479,27 @@ func TestIssue_NumberAndIssuedAtAgreeOnTheYear(t *testing.T) {
 	assert.Equal(t, 2026, issued.IssuedAt.Year())
 }
 
-func TestIssue_UsesTheNumberingOfTheOwner(t *testing.T) {
+func TestIssue_UsesTheNumberingOfTheTenant(t *testing.T) {
 	repo := NewRepository()
 	auckland, err := NewNumbering("RG", "Pacific/Auckland")
 	require.NoError(t, err)
-	repo.SetNumbering(testOwner, auckland)
+	repo.SetNumbering(testTenant, auckland)
 
 	s := NewService(repo)
 	mine := seedDraftInvoice(t, s)
-	theirs, err := s.Create(draftInvoice(), otherOwner)
+	theirs, err := s.Create(draftInvoice(), otherTenant)
 	require.NoError(t, err)
 
 	s.now = func() time.Time {
 		return time.Date(2025, 12, 31, 12, 0, 0, 0, time.UTC)
 	}
 
-	issued, err := s.Issue(mine.ID, testOwner)
+	issued, err := s.Issue(mine.ID, testTenant)
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
 	assert.Equal(t, "RG-2026-0001", *issued.InvoiceNumber)
 
-	issuedOther, err := s.Issue(theirs.ID, otherOwner)
+	issuedOther, err := s.Issue(theirs.ID, otherTenant)
 	require.NoError(t, err)
 	require.NotNil(t, issuedOther.InvoiceNumber)
 	assert.Equal(t, "INV-2025-0001", *issuedOther.InvoiceNumber,
@@ -521,11 +521,11 @@ func TestPartialUpdate_SenderPatchKeepsProfileFields(t *testing.T) {
 	draft.ID = "profile-1"
 	draft.Sender.Logo = []byte("logo")
 	draft.Sender.AccentColor = "#3F6B54"
-	_, err := repo.Create(draft, testOwner)
+	_, err := repo.Create(draft, testTenant)
 	require.NoError(t, err)
 
 	sender := Issuer{Contact: Contact{Name: "Neu GmbH"}}
-	updated, err := s.PartialUpdate("profile-1", InvoicePatch{Sender: &sender}, testOwner)
+	updated, err := s.PartialUpdate("profile-1", InvoicePatch{Sender: &sender}, testTenant)
 
 	require.NoError(t, err)
 	assert.Equal(t, "Neu GmbH", updated.Sender.Name)

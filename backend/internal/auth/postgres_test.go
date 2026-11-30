@@ -60,10 +60,68 @@ func newTestUser(t *testing.T, email string) User {
 func createTestUser(t *testing.T, repo *PostgresRepository, pool *pgxpool.Pool, user User) error {
 	t.Helper()
 
+	tenant := Tenant{ID: uuid.NewString(), Name: user.Email, CreatedAt: user.CreatedAt}
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, user.ID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenant.ID)
 	})
-	return repo.Create(context.Background(), user)
+	return repo.Create(context.Background(), user, tenant)
+}
+
+func TestPostgresCreateRollsBackTenantOnDuplicateEmail(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	email := testEmail("rollback")
+	first := newTestUser(t, email)
+	firstTenant := Tenant{ID: uuid.NewString(), Name: email, CreatedAt: first.CreatedAt}
+	require.NoError(t, repo.Create(ctx, first, firstTenant))
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, first.ID)
+		_, _ = pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, firstTenant.ID)
+	})
+
+	second := newTestUser(t, email)
+	secondTenant := Tenant{ID: uuid.NewString(), Name: email, CreatedAt: second.CreatedAt}
+
+	assert.ErrorIs(t, repo.Create(ctx, second, secondTenant), ErrEmailTaken)
+
+	var tenantExists, membershipExists bool
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1)`, secondTenant.ID).Scan(&tenantExists))
+	assert.False(t, tenantExists, "ein fehlgeschlagener Insert darf keinen Mandanten hinterlassen")
+
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id = $1)`, second.ID).Scan(&membershipExists))
+	assert.False(t, membershipExists, "ein fehlgeschlagener Insert darf keine Mitgliedschaft hinterlassen")
+}
+
+func TestPostgresActiveTenantReturnsTheMembership(t *testing.T) {
+	pool := testPool(t)
+	store := NewPostgresMembershipStore(pool)
+	userID := createSessionUser(t, pool, "active")
+
+	tenantID, role, err := store.ActiveTenant(context.Background(), userID)
+	require.NoError(t, err)
+	assert.Equal(t, RoleOwner, role)
+
+	var want string
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT tenant_id FROM memberships WHERE user_id = $1`, userID).Scan(&want))
+	assert.Equal(t, want, tenantID)
+}
+
+func TestPostgresActiveTenantRejectsUserWithoutMembership(t *testing.T) {
+	pool := testPool(t)
+	store := NewPostgresMembershipStore(pool)
+	userID := createSessionUser(t, pool, "nomembership")
+
+	_, err := pool.Exec(context.Background(), `DELETE FROM memberships WHERE user_id = $1`, userID)
+	require.NoError(t, err)
+
+	_, _, err = store.ActiveTenant(context.Background(), userID)
+	assert.ErrorIs(t, err, ErrNoTenant)
 }
 
 func TestPostgresCreateStoresUser(t *testing.T) {

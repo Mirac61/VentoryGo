@@ -325,7 +325,7 @@ func totalsBlockPageTexts(t *testing.T, testInvoice invoice.Invoice, design Desi
 func invoiceFromService(t *testing.T, items ...invoice.LineItem) invoice.Invoice {
 	draft := invoiceWithItems(0)
 	draft.Items = items
-	created, err := invoice.NewService(invoice.NewRepository()).Create(draft, "owner")
+	created, err := invoice.NewService(invoice.NewRepository()).Create(draft, "tenant")
 	require.NoError(t, err)
 	return created
 }

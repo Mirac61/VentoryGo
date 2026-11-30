@@ -44,6 +44,7 @@ var (
 // request. With no *httperror.Error to unwrap, WriteError logs them and falls
 // into its 500 branch instead of telling the client what to fix.
 var (
-	ErrMissingOwner  = errors.New("owner id missing from context")
+	ErrMissingTenant = errors.New("tenant id missing from context")
+	ErrMissingUser   = errors.New("user id missing from context")
 	ErrNoPDFRenderer = errors.New("pdf renderer not configured")
 )

@@ -154,6 +154,19 @@ func TestLoginIssuesFreshTokenPerCall(t *testing.T) {
 	assert.Len(t, store.created, 2, "paralleles Anmelden darf bestehende Sessions nicht ersetzen")
 }
 
+func TestRegisterCreatesTenantForTheUser(t *testing.T) {
+	repo := &fakeRepo{}
+	user, err := NewService(repo, &fakeSessionStore{}).Register(context.Background(), "  Max@Example.COM  ", "correct horse battery")
+	require.NoError(t, err)
+
+	require.Len(t, repo.tenants, 1)
+	tenant := repo.tenants[0]
+	assert.NotEmpty(t, tenant.ID)
+	assert.NotEqual(t, user.ID, tenant.ID, "Mandant und User brauchen getrennte ID-Raeume")
+	assert.Equal(t, "max@example.com", tenant.Name)
+	assert.Equal(t, user.CreatedAt, tenant.CreatedAt)
+}
+
 func TestRegisterNormalizesEmail(t *testing.T) {
 	for _, tc := range []struct {
 		in   string

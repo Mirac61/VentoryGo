@@ -37,14 +37,26 @@ func init() {
 	})
 }
 
-func ownerFromContext(c *gin.Context) (string, error) {
+func tenantFromContext(c *gin.Context) (string, error) {
+	value, exists := c.Get("tenant_id")
+	if !exists {
+		return "", ErrMissingTenant
+	}
+	tenantID, ok := value.(string)
+	if !ok || tenantID == "" {
+		return "", ErrMissingTenant
+	}
+	return tenantID, nil
+}
+
+func userFromContext(c *gin.Context) (string, error) {
 	value, exists := c.Get("user_id")
 	if !exists {
-		return "", ErrMissingOwner
+		return "", ErrMissingUser
 	}
 	userID, ok := value.(uuid.UUID)
 	if !ok {
-		return "", ErrMissingOwner
+		return "", ErrMissingUser
 	}
 	return userID.String(), nil
 }
@@ -66,7 +78,12 @@ func NewHandler(service *Service, renderPDF PDFRenderer) *Handler {
 }
 
 func (h *Handler) Create(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
+	if err != nil {
+		httperror.WriteError(c, err)
+		return
+	}
+	userID, err := userFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -75,7 +92,8 @@ func (h *Handler) Create(c *gin.Context) {
 	if !httperror.Bind(c, &invoice) {
 		return
 	}
-	created, err := h.service.Create(invoice, ownerID)
+	invoice.CreatedBy = userID
+	created, err := h.service.Create(invoice, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -84,13 +102,13 @@ func (h *Handler) Create(c *gin.Context) {
 }
 
 func (h *Handler) GetByID(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
 	}
 	id := c.Param("id")
-	invoice, err := h.service.GetByID(id, ownerID)
+	invoice, err := h.service.GetByID(id, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -99,12 +117,12 @@ func (h *Handler) GetByID(c *gin.Context) {
 }
 
 func (h *Handler) GetAll(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
 	}
-	invoices, err := h.service.GetAll(ownerID)
+	invoices, err := h.service.GetAll(tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -113,13 +131,13 @@ func (h *Handler) GetAll(c *gin.Context) {
 }
 
 func (h *Handler) Delete(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
 	}
 	id := c.Param("id")
-	err = h.service.Delete(id, ownerID)
+	err = h.service.Delete(id, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -128,7 +146,7 @@ func (h *Handler) Delete(c *gin.Context) {
 }
 
 func (h *Handler) Update(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -139,7 +157,7 @@ func (h *Handler) Update(c *gin.Context) {
 	if !httperror.Bind(c, &input) {
 		return
 	}
-	updated, err := h.service.Update(id, input, ownerID)
+	updated, err := h.service.Update(id, input, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -148,7 +166,7 @@ func (h *Handler) Update(c *gin.Context) {
 }
 
 func (h *Handler) PartialUpdate(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -159,7 +177,7 @@ func (h *Handler) PartialUpdate(c *gin.Context) {
 	if !httperror.Bind(c, &input) {
 		return
 	}
-	updated, err := h.service.PartialUpdate(id, input, ownerID)
+	updated, err := h.service.PartialUpdate(id, input, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -168,7 +186,7 @@ func (h *Handler) PartialUpdate(c *gin.Context) {
 }
 
 func (h *Handler) DownloadPDF(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -178,7 +196,7 @@ func (h *Handler) DownloadPDF(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	inv, err := h.service.GetByID(id, ownerID)
+	inv, err := h.service.GetByID(id, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
@@ -197,13 +215,13 @@ func (h *Handler) DownloadPDF(c *gin.Context) {
 }
 
 func (h *Handler) Issue(c *gin.Context) {
-	ownerID, err := ownerFromContext(c)
+	tenantID, err := tenantFromContext(c)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
 	}
 	id := c.Param("id")
-	issued, err := h.service.Issue(id, ownerID)
+	issued, err := h.service.Issue(id, tenantID)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return

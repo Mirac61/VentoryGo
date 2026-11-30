@@ -25,7 +25,7 @@ const dummyID = "00000000-0000-0000-0000-000000000000"
 // Datenbank gebaut werden kann.
 type stubUserRepo struct{}
 
-func (stubUserRepo) Create(context.Context, auth.User) error { return nil }
+func (stubUserRepo) Create(context.Context, auth.User, auth.Tenant) error { return nil }
 
 func (stubUserRepo) FindByEmail(context.Context, string) (auth.User, error) {
 	return auth.User{}, auth.ErrUserNotFound
@@ -49,6 +49,12 @@ func (stubSessionStore) Delete(context.Context, []byte) error { return nil }
 
 func (stubSessionStore) DeleteExpiredByUser(context.Context, uuid.UUID) error { return nil }
 
+type stubMembershipStore struct{}
+
+func (stubMembershipStore) ActiveTenant(context.Context, uuid.UUID) (string, auth.Role, error) {
+	return "", "", auth.ErrNoTenant
+}
+
 func testRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -61,7 +67,7 @@ func testRouter(t *testing.T) *gin.Engine {
 	authService := auth.NewServiceWithSessionTTL(stubUserRepo{}, sessions, time.Hour, hasher)
 	authHandler := auth.NewHandler(authService, true)
 
-	return newRouter(invoices, authHandler, sessions, time.Hour, true)
+	return newRouter(invoices, authHandler, sessions, stubMembershipStore{}, time.Hour, true)
 }
 
 func do(r *gin.Engine, method, path, body string) *httptest.ResponseRecorder {

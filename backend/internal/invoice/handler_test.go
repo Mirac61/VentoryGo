@@ -23,9 +23,12 @@ func setupRouter() (*gin.Engine, *Service) {
 	})
 
 	r := gin.New()
-	// Steht hier fuer RequireAuth: die Handler lesen den Owner aus dem Context,
+	// Steht hier fuer RequireAuth: die Handler lesen Mandant und User aus dem Context,
 	// die Session selbst ist nicht Gegenstand dieser Tests.
-	r.Use(func(c *gin.Context) { c.Set("user_id", testOwnerID) })
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", testTenantID)
+		c.Set("tenant_id", testTenant)
+	})
 	r.POST("/api/invoices", handler.Create)
 	r.POST("/api/invoices/:id/issue", handler.Issue)
 	r.GET("/api/invoices", handler.GetAll)

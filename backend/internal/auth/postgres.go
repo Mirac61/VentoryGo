@@ -17,13 +17,30 @@ type PostgresRepository struct {
 	pool *pgxpool.Pool
 }
 
+type PostgresMembershipStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresMembershipStore(pool *pgxpool.Pool) *PostgresMembershipStore {
+	return &PostgresMembershipStore{pool: pool}
+}
+
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 	return &PostgresRepository{pool: pool}
 }
 
-func (r *PostgresRepository) Create(ctx context.Context, user User) error {
-	const query = `INSERT INTO users (id, email, password_hash, created_at) VALUES ($1, $2, $3, $4)`
-	_, err := r.pool.Exec(ctx, query, user.ID, user.Email, user.PasswordHash, user.CreatedAt)
+// Create inserts user, tenant and owner membership atomically: a failure in
+// any step leaves none of the three behind.
+func (r *PostgresRepository) Create(ctx context.Context, user User, tenant Tenant) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx,
+		`INSERT INTO users (id, email, password_hash, created_at) VALUES ($1, $2, $3, $4)`,
+		user.ID, user.Email, user.PasswordHash, user.CreatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -31,7 +48,22 @@ func (r *PostgresRepository) Create(ctx context.Context, user User) error {
 		}
 		return err
 	}
-	return nil
+
+	_, err = tx.Exec(ctx,
+		`INSERT INTO tenants (id, name, created_at) VALUES ($1, $2, $3)`,
+		tenant.ID, tenant.Name, tenant.CreatedAt)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx,
+		`INSERT INTO memberships (user_id, tenant_id, role, created_at) VALUES ($1, $2, 'owner', $3)`,
+		user.ID, tenant.ID, user.CreatedAt)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (r *PostgresRepository) FindByEmail(ctx context.Context, email string) (User, error) {
@@ -108,4 +140,24 @@ func (r *PostgresSessionStore) DeleteExpiredByUser(ctx context.Context, userID u
 	const query = `DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()`
 	_, err := r.pool.Exec(ctx, query, userID)
 	return err
+}
+
+func (r *PostgresMembershipStore) ActiveTenant(
+	ctx context.Context,
+	userID uuid.UUID,
+) (string, Role, error) {
+	var tenantID, role string
+	err := r.pool.QueryRow(ctx, `
+        SELECT tenant_id, role FROM memberships
+        		WHERE user_id = $1
+        		ORDER BY created_at, tenant_id
+        		LIMIT 1
+        	`, userID).Scan(&tenantID, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNoTenant
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return tenantID, Role(role), nil
 }

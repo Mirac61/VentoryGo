@@ -17,20 +17,20 @@ func TestGetAllReturnsOnlyOwnInvoices(t *testing.T) {
 	s := newTestService()
 
 	for range 2 {
-		_, err := s.Create(draftInvoice(), testOwner)
+		_, err := s.Create(draftInvoice(), testTenant)
 		require.NoError(t, err)
-		_, err = s.Create(draftInvoice(), otherOwner)
+		_, err = s.Create(draftInvoice(), otherTenant)
 		require.NoError(t, err)
 	}
 
-	mine, err := s.GetAll(testOwner)
+	mine, err := s.GetAll(testTenant)
 	require.NoError(t, err)
 	assert.Len(t, mine, 2)
 	for _, invoice := range mine {
-		assert.Equal(t, testOwner, invoice.OwnerID)
+		assert.Equal(t, testTenant, invoice.TenantID)
 	}
 
-	theirs, err := s.GetAll(otherOwner)
+	theirs, err := s.GetAll(otherTenant)
 	require.NoError(t, err)
 	assert.Len(t, theirs, 2)
 }
@@ -38,121 +38,121 @@ func TestGetAllReturnsOnlyOwnInvoices(t *testing.T) {
 func TestForeignInvoiceIsNotFound(t *testing.T) {
 	s := newTestService()
 
-	created, err := s.Create(draftInvoice(), testOwner)
+	created, err := s.Create(draftInvoice(), testTenant)
 	require.NoError(t, err)
 
 	t.Run("GetByID", func(t *testing.T) {
-		_, err := s.GetByID(created.ID, otherOwner)
+		_, err := s.GetByID(created.ID, otherTenant)
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
 
 	t.Run("Update", func(t *testing.T) {
-		_, err := s.Update(created.ID, draftInvoice(), otherOwner)
+		_, err := s.Update(created.ID, draftInvoice(), otherTenant)
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
 
 	t.Run("PartialUpdate", func(t *testing.T) {
 		notes := "fremd"
-		_, err := s.PartialUpdate(created.ID, InvoicePatch{Notes: &notes}, otherOwner)
+		_, err := s.PartialUpdate(created.ID, InvoicePatch{Notes: &notes}, otherTenant)
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
 
 	t.Run("Delete", func(t *testing.T) {
-		assert.ErrorIs(t, s.Delete(created.ID, otherOwner), ErrNotFound)
+		assert.ErrorIs(t, s.Delete(created.ID, otherTenant), ErrNotFound)
 	})
 
 	t.Run("Issue", func(t *testing.T) {
-		_, err := s.Issue(created.ID, otherOwner)
+		_, err := s.Issue(created.ID, otherTenant)
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
 
 	// Nach allen Fehlversuchen muss die Rechnung unveraendert dastehen.
-	after, err := s.GetByID(created.ID, testOwner)
+	after, err := s.GetByID(created.ID, testTenant)
 	require.NoError(t, err)
 	assert.Equal(t, StatusDraft, after.Status)
 	assert.Equal(t, created.Notes, after.Notes)
 }
 
-// Ein leerer Owner ist ein Fehler im Aufrufer, keine leere Treffermenge: sonst
+// Ein leerer Tenant ist ein Fehler im Aufrufer, keine leere Treffermenge: sonst
 // laeuft die Abfrage ungefiltert ueber alle Mandanten.
-func TestEmptyOwnerIsRejected(t *testing.T) {
+func TestEmptyTenantIsRejected(t *testing.T) {
 	s := newTestService()
 
-	created, err := s.Create(draftInvoice(), testOwner)
+	created, err := s.Create(draftInvoice(), testTenant)
 	require.NoError(t, err)
 
 	_, err = s.Create(draftInvoice(), "")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 
 	invoices, err := s.GetAll("")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 	assert.Empty(t, invoices)
 
 	_, err = s.GetByID(created.ID, "")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 
 	_, err = s.Update(created.ID, draftInvoice(), "")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 
 	notes := "leer"
 	_, err = s.PartialUpdate(created.ID, InvoicePatch{Notes: &notes}, "")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 
-	assert.ErrorIs(t, s.Delete(created.ID, ""), ErrMissingOwner)
+	assert.ErrorIs(t, s.Delete(created.ID, ""), ErrMissingTenant)
 
 	_, err = s.Issue(created.ID, "")
-	assert.ErrorIs(t, err, ErrMissingOwner)
+	assert.ErrorIs(t, err, ErrMissingTenant)
 }
 
-// OwnerID traegt json:"-", der Owner kann also nicht per Request gesetzt werden.
+// TenantID traegt json:"-", der Tenant kann also nicht per Request gesetzt werden.
 // Update rettet ihn zusaetzlich aus dem Bestand, damit auch ein anderer
 // Schreibpfad ihn nicht ueberschreiben kann.
-func TestUpdateKeepsOwner(t *testing.T) {
+func TestUpdateKeepsTenant(t *testing.T) {
 	s := newTestService()
 
-	created, err := s.Create(draftInvoice(), testOwner)
+	created, err := s.Create(draftInvoice(), testTenant)
 	require.NoError(t, err)
 
 	tampered := draftInvoice()
-	tampered.OwnerID = otherOwner
+	tampered.TenantID = otherTenant
 
-	updated, err := s.Update(created.ID, tampered, testOwner)
+	updated, err := s.Update(created.ID, tampered, testTenant)
 	require.NoError(t, err)
-	assert.Equal(t, testOwner, updated.OwnerID)
+	assert.Equal(t, testTenant, updated.TenantID)
 
-	stored, err := s.GetByID(created.ID, testOwner)
+	stored, err := s.GetByID(created.ID, testTenant)
 	require.NoError(t, err)
-	assert.Equal(t, testOwner, stored.OwnerID)
+	assert.Equal(t, testTenant, stored.TenantID)
 
-	_, err = s.GetByID(created.ID, otherOwner)
-	assert.ErrorIs(t, err, ErrNotFound, "die Rechnung darf nicht beim anderen Owner auftauchen")
+	_, err = s.GetByID(created.ID, otherTenant)
+	assert.ErrorIs(t, err, ErrNotFound, "die Rechnung darf nicht beim anderen Tenant auftauchen")
 }
 
 func TestPostgresGetAllReturnsOnlyOwnInvoices(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
 
-	mine := createPostgresDraft(t, s, repo, owner)
+	mine := createPostgresDraft(t, s, repo, tenant)
 	createPostgresDraft(t, s, repo, stranger)
 
-	invoices, err := s.GetAll(owner)
+	invoices, err := s.GetAll(tenant)
 	require.NoError(t, err)
 	require.Len(t, invoices, 1)
 	assert.Equal(t, mine.ID, invoices[0].ID)
-	assert.Equal(t, owner, invoices[0].OwnerID)
+	assert.Equal(t, tenant, invoices[0].TenantID)
 }
 
 func TestPostgresForeignInvoiceIsNotFound(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
 
-	created := createPostgresDraft(t, s, repo, owner)
+	created := createPostgresDraft(t, s, repo, tenant)
 
 	_, err := s.GetByID(created.ID, stranger)
 	assert.ErrorIs(t, err, ErrNotFound)
@@ -168,35 +168,35 @@ func TestPostgresForeignInvoiceIsNotFound(t *testing.T) {
 	// Direkt aus der Datenbank lesen: die Zeile muss den Fremdzugriff
 	// unveraendert ueberstanden haben.
 	var status string
-	var ownerID string
+	var tenantID string
 	require.NoError(t, pool.QueryRow(context.Background(),
-		`SELECT status, owner_id FROM invoices WHERE id = $1`, created.ID).Scan(&status, &ownerID))
+		`SELECT status, tenant_id FROM invoices WHERE id = $1`, created.ID).Scan(&status, &tenantID))
 	assert.Equal(t, string(StatusDraft), status)
-	assert.Equal(t, owner, ownerID)
+	assert.Equal(t, tenant, tenantID)
 }
 
-// Der Unique-Index haengt seit der Migration an (owner_id, invoice_number).
-func TestPostgresSameInvoiceNumberForDifferentOwners(t *testing.T) {
+// Der Unique-Index haengt seit der Migration an (tenant_id, invoice_number).
+func TestPostgresSameInvoiceNumberForDifferentTenants(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
 
 	const year = 2994
 
-	first := createPostgresDraft(t, s, repo, owner)
+	first := createPostgresDraft(t, s, repo, tenant)
 	second := createPostgresDraft(t, s, repo, stranger)
 
 	s.now = func() time.Time {
 		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
 	}
-	issued, err := s.Issue(first.ID, owner)
+	issued, err := s.Issue(first.ID, tenant)
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
 
 	issuedByStranger, err := s.Issue(second.ID, stranger)
-	require.NoError(t, err, "dieselbe Nummer muss fuer einen anderen Owner erlaubt sein")
+	require.NoError(t, err, "dieselbe Nummer muss fuer einen anderen Tenant erlaubt sein")
 	require.NotNil(t, issuedByStranger.InvoiceNumber)
 	require.Equal(t, *issued.InvoiceNumber, *issuedByStranger.InvoiceNumber)
 
@@ -206,32 +206,32 @@ func TestPostgresSameInvoiceNumberForDifferentOwners(t *testing.T) {
 	assert.Equal(t, 2, count)
 }
 
-func TestPostgresUpdateKeepsOwner(t *testing.T) {
+func TestPostgresUpdateKeepsTenant(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
 
-	created := createPostgresDraft(t, s, repo, owner)
+	created := createPostgresDraft(t, s, repo, tenant)
 
 	tampered := draftInvoice()
-	tampered.OwnerID = stranger
-	_, err := s.Update(created.ID, tampered, owner)
+	tampered.TenantID = stranger
+	_, err := s.Update(created.ID, tampered, tenant)
 	require.NoError(t, err)
 
 	var stored string
 	require.NoError(t, pool.QueryRow(context.Background(),
-		`SELECT owner_id FROM invoices WHERE id = $1`, created.ID).Scan(&stored))
-	assert.Equal(t, owner, stored, "owner_id darf von einem PUT nicht angefasst werden")
+		`SELECT tenant_id FROM invoices WHERE id = $1`, created.ID).Scan(&stored))
+	assert.Equal(t, tenant, stored, "tenant_id darf von einem PUT nicht angefasst werden")
 }
 
-func TestPostgresIssue_CounterRunsPerOwner(t *testing.T) {
+func TestPostgresIssue_CounterRunsPerTenant(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
 
 	const year = 2993
 	s.now = func() time.Time {
@@ -241,40 +241,117 @@ func TestPostgresIssue_CounterRunsPerOwner(t *testing.T) {
 	// Abwechselnd ausstellen: aus einem gemeinsamen Zaehler bekaeme jede Reihe
 	// nur jede zweite Nummer.
 	for want := 1; want <= 3; want++ {
-		for _, id := range []string{owner, stranger} {
+		for _, id := range []string{tenant, stranger} {
 			draft := createPostgresDraft(t, s, repo, id)
 			issued, err := s.Issue(draft.ID, id)
 			require.NoError(t, err)
 			require.NotNil(t, issued.InvoiceNumber)
 			assert.Equalf(t, want, counterOf(t, *issued.InvoiceNumber),
-				"owner %s bekam %q", id, *issued.InvoiceNumber)
+				"tenant %s bekam %q", id, *issued.InvoiceNumber)
 		}
 	}
 
-	assert.Equal(t, 3, readCounter(t, pool, owner, year))
+	assert.Equal(t, 3, readCounter(t, pool, tenant, year))
 	assert.Equal(t, 3, readCounter(t, pool, stranger, year))
 }
 
-func TestPostgresIssue_ConcurrentIssuesOfTwoOwnersStayInTheirOwnRange(t *testing.T) {
+func TestPostgresIssue_TwoMembersOfOneTenantShareCounter(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owners := []string{seedUser(t, pool), seedUser(t, pool)}
+	tenantID := seedTenant(t, pool)
+	memberID := addMember(t, pool, tenantID)
 
-	const perOwner = 25
+	var members int
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM memberships WHERE tenant_id = $1`, tenantID).Scan(&members))
+	require.Equal(t, 2, members)
+
+	var ownerID string
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT user_id FROM memberships WHERE tenant_id = $1 AND role = 'owner'`, tenantID).Scan(&ownerID))
+
+	const year = 2995
+	s.now = func() time.Time {
+		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
+	}
+
+	create := func(createdBy string) Invoice {
+		draft := draftInvoice()
+		draft.CreatedBy = createdBy
+		created, err := s.Create(draft, tenantID)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.Delete(created.ID, tenantID) })
+		return created
+	}
+
+	// Abwechselnd von beiden Mitgliedern: ein gemeinsamer Zaehler vergibt
+	// 1..6. Ein Zaehler pro User wuerde jedem nur jede zweite Nummer geben.
+	want := 1
+	for range 3 {
+		for _, createdBy := range []string{ownerID, memberID} {
+			issued, err := s.Issue(create(createdBy).ID, tenantID)
+			require.NoError(t, err)
+			require.NotNil(t, issued.InvoiceNumber)
+			assert.Equal(t, want, counterOf(t, *issued.InvoiceNumber))
+			want++
+		}
+	}
+
+	assert.Equal(t, 6, readCounter(t, pool, tenantID, year))
+}
+
+func TestPostgresDeletingUserKeepsInvoicesAndTenant(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	s := NewService(repo)
+	tenantID := seedTenant(t, pool)
+
+	var userID string
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT user_id FROM memberships WHERE tenant_id = $1`, tenantID).Scan(&userID))
+
+	draft := draftInvoice()
+	draft.CreatedBy = userID
+	created, err := s.Create(draft, tenantID)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.Delete(created.ID, tenantID) })
+
+	_, err = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
+	require.NoError(t, err, "ein austretender Mitarbeiter darf die Rechnungen der Firma nicht mitnehmen")
+
+	var createdBy *string
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT created_by FROM invoices WHERE id = $1`, created.ID).Scan(&createdBy))
+	assert.Nil(t, createdBy, "created_by wird beim Loeschen des Users auf NULL gesetzt")
+
+	_, err = s.GetByID(created.ID, tenantID)
+	require.NoError(t, err, "die Rechnung bleibt fuer den Mandanten erreichbar")
+
+	_, err = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenantID)
+	require.Error(t, err, "ein Mandant mit Rechnungen darf nicht geloescht werden")
+}
+
+func TestPostgresIssue_ConcurrentIssuesOfTwoTenantsStayInTheirOwnRange(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	s := NewService(repo)
+	tenants := []string{seedTenant(t, pool), seedTenant(t, pool)}
+
+	const perTenant = 25
 	const year = 2992
 	s.now = func() time.Time {
 		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
 	}
 
 	type issue struct {
-		owner string
-		id    string
+		tenant string
+		id     string
 	}
-	work := make([]issue, 0, len(owners)*perOwner)
-	for _, owner := range owners {
-		for range perOwner {
-			work = append(work, issue{owner: owner, id: createPostgresDraft(t, s, repo, owner).ID})
+	work := make([]issue, 0, len(tenants)*perTenant)
+	for _, tenant := range tenants {
+		for range perTenant {
+			work = append(work, issue{tenant: tenant, id: createPostgresDraft(t, s, repo, tenant).ID})
 		}
 	}
 
@@ -284,7 +361,7 @@ func TestPostgresIssue_ConcurrentIssuesOfTwoOwnersStayInTheirOwnRange(t *testing
 	var wg sync.WaitGroup
 	for i, w := range work {
 		wg.Go(func() {
-			issued, err := s.Issue(w.id, w.owner)
+			issued, err := s.Issue(w.id, w.tenant)
 			if err != nil {
 				errs[i] = err
 				return
@@ -297,25 +374,25 @@ func TestPostgresIssue_ConcurrentIssuesOfTwoOwnersStayInTheirOwnRange(t *testing
 	drawn := map[string][]int{}
 	for i, err := range errs {
 		require.NoErrorf(t, err, "issue %d fehlgeschlagen", i)
-		drawn[work[i].owner] = append(drawn[work[i].owner], counterOf(t, numbers[i]))
+		drawn[work[i].tenant] = append(drawn[work[i].tenant], counterOf(t, numbers[i]))
 	}
 
-	want := make([]int, 0, perOwner)
-	for i := 1; i <= perOwner; i++ {
+	want := make([]int, 0, perTenant)
+	for i := 1; i <= perTenant; i++ {
 		want = append(want, i)
 	}
-	for _, owner := range owners {
-		counters := drawn[owner]
+	for _, tenant := range tenants {
+		counters := drawn[tenant]
 		slices.Sort(counters)
-		assert.Equalf(t, want, counters, "owner %s muss 1..%d ohne Luecken ziehen", owner, perOwner)
+		assert.Equalf(t, want, counters, "tenant %s muss 1..%d ohne Luecken ziehen", tenant, perTenant)
 	}
 }
 
-func setUserNumbering(t *testing.T, pool *pgxpool.Pool, ownerID, prefix, timezone string) {
+func setTenantNumbering(t *testing.T, pool *pgxpool.Pool, tenantID, prefix, timezone string) {
 	t.Helper()
 
 	_, err := pool.Exec(context.Background(),
-		`UPDATE users SET number_prefix = $1, timezone = $2 WHERE id = $3`, prefix, timezone, ownerID)
+		`UPDATE tenants SET number_prefix = $1, timezone = $2 WHERE id = $3`, prefix, timezone, tenantID)
 	require.NoError(t, err)
 }
 
@@ -323,17 +400,17 @@ func TestPostgresIssue_NumberCarriesOwnPrefix(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	stranger := seedUser(t, pool)
-	setUserNumbering(t, pool, owner, "RG", "Europe/Berlin")
+	tenant := seedTenant(t, pool)
+	stranger := seedTenant(t, pool)
+	setTenantNumbering(t, pool, tenant, "RG", "Europe/Berlin")
 
 	const year = 2991
 	s.now = func() time.Time {
 		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
 	}
 
-	draft := createPostgresDraft(t, s, repo, owner)
-	issued, err := s.Issue(draft.ID, owner)
+	draft := createPostgresDraft(t, s, repo, tenant)
+	issued, err := s.Issue(draft.ID, tenant)
 	require.NoError(t, err)
 	require.NotNil(t, issued.InvoiceNumber)
 	assert.Equal(t, "RG-2991-0001", *issued.InvoiceNumber)
@@ -346,13 +423,13 @@ func TestPostgresIssue_NumberCarriesOwnPrefix(t *testing.T) {
 		"ein Nutzer ohne eigenes Prefix bleibt beim Spaltendefault")
 }
 
-func TestPostgresIssue_OwnersInDifferentZonesDrawFromDifferentYears(t *testing.T) {
+func TestPostgresIssue_TenantsInDifferentZonesDrawFromDifferentYears(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	berliner := seedUser(t, pool)
-	kiwi := seedUser(t, pool)
-	setUserNumbering(t, pool, kiwi, "INV", "Pacific/Auckland")
+	berliner := seedTenant(t, pool)
+	kiwi := seedTenant(t, pool)
+	setTenantNumbering(t, pool, kiwi, "INV", "Pacific/Auckland")
 
 	const oldYear, newYear = 2989, 2990
 
@@ -384,39 +461,39 @@ func TestPostgresIssue_BrokenTimezoneFailsWithoutConsumingANumber(t *testing.T) 
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
-	owner := seedUser(t, pool)
-	setUserNumbering(t, pool, owner, "INV", "Europe/Nirgendwo")
+	tenant := seedTenant(t, pool)
+	setTenantNumbering(t, pool, tenant, "INV", "Europe/Nirgendwo")
 
 	const year = 2988
 	s.now = func() time.Time {
 		return time.Date(year, 6, 1, 12, 0, 0, 0, DefaultNumbering().Location)
 	}
 
-	draft := createPostgresDraft(t, s, repo, owner)
-	_, err := s.Issue(draft.ID, owner)
+	draft := createPostgresDraft(t, s, repo, tenant)
+	_, err := s.Issue(draft.ID, tenant)
 	require.Error(t, err, "eine kaputte Zone in der DB darf nicht paniken")
 
-	assert.Equal(t, 0, readCounter(t, pool, owner, year))
-	stored, err := repo.GetByID(draft.ID, owner)
+	assert.Equal(t, 0, readCounter(t, pool, tenant, year))
+	stored, err := repo.GetByID(draft.ID, tenant)
 	require.NoError(t, err)
 	assert.Equal(t, StatusDraft, stored.Status)
 	assert.Nil(t, stored.InvoiceNumber)
 }
 
-func TestUsersRejectEmptyNumberingColumns(t *testing.T) {
+func TestTenantsRejectEmptyNumberingColumns(t *testing.T) {
 	pool := testPool(t)
-	owner := seedUser(t, pool)
+	tenant := seedTenant(t, pool)
 
 	tests := map[string]struct {
 		query      string
 		constraint string
 	}{
-		"number_prefix": {`UPDATE users SET number_prefix = '' WHERE id = $1`, "users_number_prefix_not_empty"},
-		"timezone":      {`UPDATE users SET timezone = '' WHERE id = $1`, "users_timezone_not_empty"},
+		"number_prefix": {`UPDATE tenants SET number_prefix = '' WHERE id = $1`, "tenants_number_prefix_not_empty"},
+		"timezone":      {`UPDATE tenants SET timezone = '' WHERE id = $1`, "tenants_timezone_not_empty"},
 	}
 	for column, tc := range tests {
 		t.Run(column, func(t *testing.T) {
-			_, err := pool.Exec(context.Background(), tc.query, owner)
+			_, err := pool.Exec(context.Background(), tc.query, tenant)
 
 			var pgErr *pgconn.PgError
 			require.ErrorAsf(t, err, &pgErr, "ein leeres %s muss die DB abweisen", column)

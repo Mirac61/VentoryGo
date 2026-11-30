@@ -15,11 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore) {
+func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore, *fakeMembershipStore) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	store := &fakeSessionStore{}
+	memberships := &fakeMembershipStore{}
 	hasher, err := NewHasher(1)
 	require.NoError(t, err)
 	service := NewServiceWithSessionTTL(&fakeRepo{}, store, ttl, hasher)
@@ -30,8 +31,11 @@ func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore
 	r := gin.New()
 	r.POST("/api/auth/login", h.Login)
 	r.POST("/api/auth/logout", h.Logout)
-	r.GET("/api/auth/me", RequireAuth(store, ttl, true), h.Me)
-	return r, store
+	r.GET("/api/auth/me", RequireAuth(store, memberships, ttl, true), h.Me)
+	r.GET("/api/auth/owner-only", RequireAuth(store, memberships, ttl, true), RequireOwner(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+	return r, store, memberships
 }
 
 func doLogin(t *testing.T, r *gin.Engine) *http.Cookie {
@@ -56,7 +60,7 @@ func do(r *gin.Engine, method, path string, cookie *http.Cookie) *httptest.Respo
 }
 
 func TestMeReturnsCurrentUser(t *testing.T) {
-	r, _ := authRouter(t, defaultSessionTTL)
+	r, _, _ := authRouter(t, defaultSessionTTL)
 
 	rec := do(r, http.MethodGet, "/api/auth/me", doLogin(t, r))
 
@@ -70,7 +74,7 @@ func TestMeReturnsCurrentUser(t *testing.T) {
 }
 
 func TestSessionStoreFailureIsNotMaskedAsUnauthorized(t *testing.T) {
-	r, store := authRouter(t, defaultSessionTTL)
+	r, store, _ := authRouter(t, defaultSessionTTL)
 	cookie := doLogin(t, r)
 	store.err = errors.New("datenbank weg")
 
@@ -81,7 +85,7 @@ func TestSessionStoreFailureIsNotMaskedAsUnauthorized(t *testing.T) {
 }
 
 func TestMeRejectsMissingOrManipulatedCookie(t *testing.T) {
-	r, _ := authRouter(t, defaultSessionTTL)
+	r, _, _ := authRouter(t, defaultSessionTTL)
 	valid := doLogin(t, r)
 
 	for _, tc := range []struct {
@@ -102,7 +106,7 @@ func TestMeRejectsMissingOrManipulatedCookie(t *testing.T) {
 }
 
 func TestLogoutRemovesSessionAndCookie(t *testing.T) {
-	r, store := authRouter(t, defaultSessionTTL)
+	r, store, _ := authRouter(t, defaultSessionTTL)
 	cookie := doLogin(t, r)
 	require.Len(t, store.created, 1)
 
@@ -122,7 +126,7 @@ func TestLogoutRemovesSessionAndCookie(t *testing.T) {
 }
 
 func TestLogoutWithoutSessionStillAnswers204(t *testing.T) {
-	r, _ := authRouter(t, defaultSessionTTL)
+	r, _, _ := authRouter(t, defaultSessionTTL)
 
 	for _, tc := range []struct {
 		name   string
@@ -141,7 +145,7 @@ func TestLogoutWithoutSessionStillAnswers204(t *testing.T) {
 }
 
 func TestExpiredSessionIsRejectedAndDeleted(t *testing.T) {
-	r, store := authRouter(t, defaultSessionTTL)
+	r, store, _ := authRouter(t, defaultSessionTTL)
 	cookie := doLogin(t, r)
 
 	require.Len(t, store.created, 1)
@@ -154,7 +158,7 @@ func TestExpiredSessionIsRejectedAndDeleted(t *testing.T) {
 }
 
 func TestSessionsOfTheSameUserAreIndependent(t *testing.T) {
-	r, store := authRouter(t, defaultSessionTTL)
+	r, store, _ := authRouter(t, defaultSessionTTL)
 	first := doLogin(t, r)
 	second := doLogin(t, r)
 
@@ -170,7 +174,7 @@ func TestSessionsOfTheSameUserAreIndependent(t *testing.T) {
 
 func TestSlidingRenewalIsThrottled(t *testing.T) {
 	const ttl = time.Hour
-	r, store := authRouter(t, ttl)
+	r, store, _ := authRouter(t, ttl)
 	cookie := doLogin(t, r)
 	require.Len(t, store.created, 1)
 
@@ -190,7 +194,7 @@ func TestSlidingRenewalIsThrottled(t *testing.T) {
 
 func TestRenewalKeepsSessionUsable(t *testing.T) {
 	const ttl = time.Hour
-	r, store := authRouter(t, ttl)
+	r, store, _ := authRouter(t, ttl)
 	cookie := doLogin(t, r)
 
 	store.created[0].ExpiresAt = time.Now().UTC().Add(time.Minute)
@@ -201,7 +205,7 @@ func TestRenewalKeepsSessionUsable(t *testing.T) {
 
 func TestRenewalRefreshesTheCookie(t *testing.T) {
 	const ttl = time.Hour
-	r, store := authRouter(t, ttl)
+	r, store, _ := authRouter(t, ttl)
 	cookie := doLogin(t, r)
 
 	store.created[0].ExpiresAt = time.Now().UTC().Add(ttl - 20*time.Minute)
@@ -218,7 +222,7 @@ func TestRenewalRefreshesTheCookie(t *testing.T) {
 }
 
 func TestRequestWithoutRenewalKeepsTheCookieUntouched(t *testing.T) {
-	r, store := authRouter(t, time.Hour)
+	r, store, _ := authRouter(t, time.Hour)
 	cookie := doLogin(t, r)
 
 	rec := do(r, http.MethodGet, "/api/auth/me", cookie)
@@ -230,7 +234,7 @@ func TestRequestWithoutRenewalKeepsTheCookieUntouched(t *testing.T) {
 
 func TestRenewalWorksForTTLBelowMaxRenewInterval(t *testing.T) {
 	const ttl = 10 * time.Minute
-	r, store := authRouter(t, ttl)
+	r, store, _ := authRouter(t, ttl)
 	cookie := doLogin(t, r)
 
 	store.created[0].ExpiresAt = time.Now().UTC().Add(ttl - 6*time.Minute)
@@ -240,7 +244,7 @@ func TestRenewalWorksForTTLBelowMaxRenewInterval(t *testing.T) {
 }
 
 func TestLogoutReportsFailedRevocation(t *testing.T) {
-	r, store := authRouter(t, time.Hour)
+	r, store, _ := authRouter(t, time.Hour)
 	cookie := doLogin(t, r)
 	store.err = errors.New("boom")
 
@@ -248,6 +252,30 @@ func TestLogoutReportsFailedRevocation(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.Equal(t, -1, sessionCookie(t, rec).MaxAge, "das Cookie beim Aufrufer muss trotzdem weg")
+}
+
+func TestMissingMembershipIsForbidden(t *testing.T) {
+	r, _, memberships := authRouter(t, defaultSessionTTL)
+	cookie := doLogin(t, r)
+	memberships.err = ErrNoTenant
+
+	rec := do(r, http.MethodGet, "/api/auth/me", cookie)
+
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"code":"TENANT_REQUIRED"`)
+}
+
+func TestRequireOwnerAllowsOwnerAndRejectsMember(t *testing.T) {
+	r, _, memberships := authRouter(t, defaultSessionTTL)
+	cookie := doLogin(t, r)
+
+	assert.Equal(t, http.StatusNoContent, do(r, http.MethodGet, "/api/auth/owner-only", cookie).Code)
+
+	memberships.role = RoleMember
+	rec := do(r, http.MethodGet, "/api/auth/owner-only", cookie)
+
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"code":"FORBIDDEN"`)
 }
 
 func TestMeIsUnreachableWithoutMiddleware(t *testing.T) {

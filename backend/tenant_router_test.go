@@ -51,6 +51,18 @@ func (tenantSessionStore) Touch(context.Context, []byte, time.Time) error       
 func (tenantSessionStore) Delete(context.Context, []byte) error                 { return nil }
 func (tenantSessionStore) DeleteExpiredByUser(context.Context, uuid.UUID) error { return nil }
 
+type tenantMembershipStore struct {
+	tenants map[uuid.UUID]string
+}
+
+func (s tenantMembershipStore) ActiveTenant(_ context.Context, userID uuid.UUID) (string, auth.Role, error) {
+	tenantID, ok := s.tenants[userID]
+	if !ok {
+		return "", "", auth.ErrNoTenant
+	}
+	return tenantID, auth.RoleOwner, nil
+}
+
 const (
 	tokenA = "token-a"
 	tokenB = "token-b"
@@ -60,9 +72,14 @@ func tenantRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
+	userA, userB := uuid.New(), uuid.New()
 	sessions := tenantSessionStore{users: map[string]uuid.UUID{
-		tokenKey(tokenA): uuid.New(),
-		tokenKey(tokenB): uuid.New(),
+		tokenKey(tokenA): userA,
+		tokenKey(tokenB): userB,
+	}}
+	memberships := tenantMembershipStore{tenants: map[uuid.UUID]string{
+		userA: uuid.NewString(),
+		userB: uuid.NewString(),
 	}}
 	invoices := invoice.NewHandler(invoice.NewService(invoice.NewRepository()),
 		func(inv invoice.Invoice) ([]byte, error) { return pdf.Generate(inv, pdf.Default) })
@@ -71,7 +88,7 @@ func tenantRouter(t *testing.T) *gin.Engine {
 	authService := auth.NewServiceWithSessionTTL(stubUserRepo{}, sessions, time.Hour, hasher)
 	authHandler := auth.NewHandler(authService, true)
 
-	return newRouter(invoices, authHandler, sessions, time.Hour, true)
+	return newRouter(invoices, authHandler, sessions, memberships, time.Hour, true)
 }
 
 func asUser(r *gin.Engine, token, method, path, body string) *httptest.ResponseRecorder {
@@ -176,13 +193,13 @@ func TestListContainsOnlyOwnInvoices(t *testing.T) {
 	assert.Equal(t, []string{idB}, ids(tokenB))
 }
 
-// owner_id darf nicht per Request setzbar sein: das Feld traegt json:"-", ein
-// mitgeschicktes ownerId wird also ignoriert.
-func TestOwnerFromBodyIsIgnored(t *testing.T) {
+// tenant_id darf nicht per Request setzbar sein: das Feld traegt json:"-", ein
+// mitgeschicktes tenantId wird also ignoriert.
+func TestTenantFromBodyIsIgnored(t *testing.T) {
 	r := tenantRouter(t)
 
 	body := strings.TrimSuffix(strings.TrimSpace(invoiceBody), "}") +
-		`, "ownerId": "` + uuid.NewString() + `", "OwnerID": "` + uuid.NewString() + `"}`
+		`, "tenantId": "` + uuid.NewString() + `", "TenantID": "` + uuid.NewString() + `"}`
 
 	rec := asUser(r, tokenA, http.MethodPost, "/api/invoices", body)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -192,16 +209,16 @@ func TestOwnerFromBodyIsIgnored(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 
-	// Die Rechnung gehoert A, nicht dem mitgeschickten Fremd-Owner: B sieht sie
-	// nicht, A schon.
+	// Die Rechnung gehoert A, nicht dem mitgeschickten Fremd-Mandanten: B sieht
+	// sie nicht, A schon.
 	assert.Equal(t, http.StatusNotFound,
 		asUser(r, tokenB, http.MethodGet, "/api/invoices/"+created.ID, "").Code)
 	assert.Equal(t, http.StatusOK,
 		asUser(r, tokenA, http.MethodGet, "/api/invoices/"+created.ID, "").Code)
 
 	// Kleingeschrieben verglichen, damit der Test nicht nur an einer Schreibweise
-	// haengt: faellt json:"-" weg, heisst das Feld "OwnerID", ein Tag koennte es
-	// "ownerId" oder "owner_id" nennen.
-	assert.NotContains(t, strings.ToLower(rec.Body.String()), "owner",
-		"der Owner darf in keiner Antwort auftauchen")
+	// haengt: faellt json:"-" weg, heisst das Feld "TenantID", ein Tag koennte es
+	// "tenantId" oder "tenant_id" nennen.
+	assert.NotContains(t, strings.ToLower(rec.Body.String()), "tenant",
+		"der Mandant darf in keiner Antwort auftauchen")
 }

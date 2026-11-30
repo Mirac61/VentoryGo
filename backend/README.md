@@ -46,8 +46,9 @@ Die Postgres-Tests löschen Zeilen und laufen deshalb gegen eine eigene Datenban
 Einmalig anlegen und migrieren:
 
 ```bash
-docker compose exec postgres psql -U invoice_user -d invoice_db \
-  -c "CREATE DATABASE invoice_test OWNER invoice_user;"
+# POSTGRES_USER/DB stehen nur im Container, nicht in der Host-Shell.
+docker compose exec postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE invoice_test OWNER $POSTGRES_USER;"'
 set -a; source .env; set +a   # DSN in die Shell, go test liest keine .env
 migrate -path migrations -database "$TEST_DATABASE_URL" up
 ```
