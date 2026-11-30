@@ -275,21 +275,22 @@ func (r *PostgresRepository) Update(id string, fn UpdateFunc, tenantID string) (
 		return Invoice{}, err
 	}
 
-	nextCounter := func(now time.Time) (int, error) {
-		return nextInvoiceCounter(ctx, tx, existing.TenantID, now)
+	loadNumbering := func() (Numbering, func(time.Time) (int, error), error) {
+		var prefix, timezone string
+		err := tx.QueryRow(ctx, `SELECT number_prefix, timezone FROM tenants WHERE id = $1`, existing.TenantID).Scan(&prefix, &timezone)
+		if err != nil {
+			return Numbering{}, nil, err
+		}
+		numbering, err := NewNumbering(prefix, timezone)
+		if err != nil {
+			return Numbering{}, nil, err
+		}
+		return numbering, func(now time.Time) (int, error) {
+			return nextInvoiceCounter(ctx, tx, existing.TenantID, now)
+		}, nil
 	}
 
-	var prefix, timezone string
-	err = tx.QueryRow(ctx, `SELECT number_prefix, timezone FROM tenants WHERE id = $1`, existing.TenantID).Scan(&prefix, &timezone)
-	if err != nil {
-		return Invoice{}, err
-	}
-	numbering, err := NewNumbering(prefix, timezone)
-	if err != nil {
-		return Invoice{}, err
-	}
-
-	updated, err := fn(existing, numbering, nextCounter)
+	updated, err := fn(existing, loadNumbering)
 	if err != nil {
 		return Invoice{}, err
 	}

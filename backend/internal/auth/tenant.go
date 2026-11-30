@@ -14,8 +14,6 @@ const (
 )
 
 // Tenant is what registration creates next to the user and membership.
-// NumberPrefix and Timezone are not needed in Go yet: numbering reads them
-// straight from the tenants row.
 type Tenant struct {
 	ID        string
 	Name      string

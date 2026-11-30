@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
 )
 
 func init() {
@@ -39,7 +40,7 @@ func init() {
 
 func tenantFromContext(c *gin.Context) (string, error) {
 	tenantID, ok := auth.TenantID(c)
-	if !ok {
+	if !ok || tenantID == "" {
 		return "", ErrMissingTenant
 	}
 	return tenantID, nil
@@ -47,7 +48,7 @@ func tenantFromContext(c *gin.Context) (string, error) {
 
 func userFromContext(c *gin.Context) (string, error) {
 	userID, ok := auth.UserID(c)
-	if !ok {
+	if !ok || userID == uuid.Nil {
 		return "", ErrMissingUser
 	}
 	return userID.String(), nil

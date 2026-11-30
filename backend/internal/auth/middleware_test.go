@@ -37,7 +37,7 @@ func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore
 	})
 	r.GET("/api/auth/context", RequireAuth(store, memberships, ttl, true), func(c *gin.Context) {
 		tenantID, _ := TenantID(c)
-		role, _ := RoleFrom(c)
+		role, _ := RoleOf(c)
 		c.JSON(http.StatusOK, gin.H{"tenantId": tenantID, "role": role})
 	})
 	return r, store, memberships

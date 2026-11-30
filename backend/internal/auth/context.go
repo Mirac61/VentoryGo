@@ -5,40 +5,37 @@ import (
 	"github.com/google/uuid"
 )
 
-type contextKey string
-
 const (
-	userIDKey   contextKey = "user_id"
-	tenantIDKey contextKey = "tenant_id"
-	roleKey     contextKey = "role"
+	userIDKey   = "user_id"
+	tenantIDKey = "tenant_id"
+	roleKey     = "role"
 )
+
+func SetUserID(c *gin.Context, id uuid.UUID) { c.Set(userIDKey, id) }
+func SetTenantID(c *gin.Context, id string)  { c.Set(tenantIDKey, id) }
+func SetRole(c *gin.Context, role Role)      { c.Set(roleKey, role) }
 
 // UserID returns the user stored by RequireAuth.
 func UserID(c *gin.Context) (uuid.UUID, bool) {
-	value, ok := c.Get(string(userIDKey))
-	if !ok {
-		return uuid.Nil, false
-	}
-	id, ok := value.(uuid.UUID)
-	return id, ok
+	return get[uuid.UUID](c, userIDKey)
 }
 
 // TenantID returns the active tenant stored by RequireAuth.
 func TenantID(c *gin.Context) (string, bool) {
-	value, ok := c.Get(string(tenantIDKey))
-	if !ok {
-		return "", false
-	}
-	id, ok := value.(string)
-	return id, ok && id != ""
+	return get[string](c, tenantIDKey)
 }
 
-// RoleFrom returns the user's role in the active tenant stored by RequireAuth.
-func RoleFrom(c *gin.Context) (Role, bool) {
-	value, ok := c.Get(string(roleKey))
+// RoleOf returns the user's role in the active tenant stored by RequireAuth.
+func RoleOf(c *gin.Context) (Role, bool) {
+	return get[Role](c, roleKey)
+}
+
+func get[T any](c *gin.Context, key string) (T, bool) {
+	value, ok := c.Get(key)
 	if !ok {
-		return "", false
+		var zero T
+		return zero, false
 	}
-	role, ok := value.(Role)
-	return role, ok
+	typed, ok := value.(T)
+	return typed, ok
 }

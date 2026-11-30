@@ -47,9 +47,9 @@ func (r *Repository) nextCounter(tenantID string, now time.Time) (int, error) {
 	return r.counters[key], nil
 }
 
-// Ein leerer Mandant wird abgewiesen, obwohl der Service ihn schon abfaengt:
-// tenant_id ist in Postgres NOT NULL mit Foreign Key, das In-Memory-Repo waere
-// sonst nachsichtiger als die Datenbank, die es in Tests vertritt.
+// Ein leerer Mandant wird abgewiesen: tenant_id ist in Postgres NOT NULL mit
+// Foreign Key, das In-Memory-Repo waere sonst nachsichtiger als die Datenbank,
+// die es in Tests vertritt.
 func (r *Repository) Create(invoice Invoice, tenantID string) (Invoice, error) {
 	if tenantID == "" {
 		return Invoice{}, ErrMissingTenant
@@ -102,11 +102,14 @@ func (r *Repository) Delete(id string, tenantID string) error {
 	return nil
 }
 
+// NumberingLoader resolves numbering and the counter inside the repository
+// transaction. Update callbacks that never issue an invoice must not call it,
+// so Postgres can keep the tenants query out of plain updates.
+type NumberingLoader func() (Numbering, func(now time.Time) (int, error), error)
+
 // UpdateFunc mutates an invoice. It runs inside the repository transaction so
-// that read, modify and write happen atomically. nextCounter draws the next
-// counter of the given year from the same transaction and must only be called
-// when the number is actually used.
-type UpdateFunc func(existing Invoice, numbering Numbering, nextCounter func(now time.Time) (int, error)) (Invoice, error)
+// that read, modify and write happen atomically.
+type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader) (Invoice, error)
 
 func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
 	r.mu.Lock()
@@ -117,16 +120,17 @@ func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice,
 		return Invoice{}, ErrNotFound
 	}
 
-	numbering, found := r.numbering[existing.TenantID]
-	if !found {
-		numbering = DefaultNumbering()
+	loadNumbering := func() (Numbering, func(now time.Time) (int, error), error) {
+		numbering, found := r.numbering[existing.TenantID]
+		if !found {
+			numbering = DefaultNumbering()
+		}
+		return numbering, func(now time.Time) (int, error) {
+			return r.nextCounter(existing.TenantID, now)
+		}, nil
 	}
 
-	nextCounter := func(now time.Time) (int, error) {
-		return r.nextCounter(existing.TenantID, now)
-	}
-
-	updated, err := fn(cloneInvoice(existing), numbering, nextCounter)
+	updated, err := fn(cloneInvoice(existing), loadNumbering)
 	if err != nil {
 		return Invoice{}, err
 	}

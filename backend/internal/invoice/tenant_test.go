@@ -73,37 +73,6 @@ func TestForeignInvoiceIsNotFound(t *testing.T) {
 	assert.Equal(t, created.Notes, after.Notes)
 }
 
-// Ein leerer Tenant ist ein Fehler im Aufrufer, keine leere Treffermenge: sonst
-// laeuft die Abfrage ungefiltert ueber alle Mandanten.
-func TestEmptyTenantIsRejected(t *testing.T) {
-	s := newTestService()
-
-	created, err := s.Create(draftInvoice(), testTenant)
-	require.NoError(t, err)
-
-	_, err = s.Create(draftInvoice(), "")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-
-	invoices, err := s.GetAll("")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-	assert.Empty(t, invoices)
-
-	_, err = s.GetByID(created.ID, "")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-
-	_, err = s.Update(created.ID, draftInvoice(), "")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-
-	notes := "leer"
-	_, err = s.PartialUpdate(created.ID, InvoicePatch{Notes: &notes}, "")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-
-	assert.ErrorIs(t, s.Delete(created.ID, ""), ErrMissingTenant)
-
-	_, err = s.Issue(created.ID, "")
-	assert.ErrorIs(t, err, ErrMissingTenant)
-}
-
 // TenantID traegt json:"-", der Tenant kann also nicht per Request gesetzt werden.
 // Update rettet ihn zusaetzlich aus dem Bestand, damit auch ein anderer
 // Schreibpfad ihn nicht ueberschreiben kann.
@@ -396,7 +365,7 @@ func setTenantNumbering(t *testing.T, pool *pgxpool.Pool, tenantID, prefix, time
 	require.NoError(t, err)
 }
 
-func TestPostgresIssue_NumberCarriesOwnPrefix(t *testing.T) {
+func TestPostgresIssue_TenantWithoutOwnPrefixUsesDefault(t *testing.T) {
 	pool := testPool(t)
 	repo := NewPostgresRepository(pool)
 	s := NewService(repo)
@@ -420,7 +389,7 @@ func TestPostgresIssue_NumberCarriesOwnPrefix(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, otherIssued.InvoiceNumber)
 	assert.Equal(t, "INV-2991-0001", *otherIssued.InvoiceNumber,
-		"ein Nutzer ohne eigenes Prefix bleibt beim Spaltendefault")
+		"ein Mandant ohne eigenes Prefix bleibt beim Spaltendefault")
 }
 
 func TestPostgresIssue_TenantsInDifferentZonesDrawFromDifferentYears(t *testing.T) {

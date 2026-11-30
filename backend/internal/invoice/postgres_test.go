@@ -136,7 +136,7 @@ func TestPostgresGetByID_VatExemptRoundtrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, fetched.VatExempt, "vat_exempt must survive a write/read roundtrip")
 
-	updated, err := repo.Update(created.ID, func(invoice Invoice, _ Numbering, _ func(time.Time) (int, error)) (Invoice, error) {
+	updated, err := repo.Update(created.ID, func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
 		invoice.VatExempt = false
 		return invoice, nil
 	}, tenant)
@@ -258,7 +258,11 @@ func TestPostgresIssue_RollbackDoesNotConsumeNumber(t *testing.T) {
 	s.now = func() time.Time { return issuedAt }
 
 	boom := errors.New("boom")
-	_, err := repo.Update(failing.ID, func(_ Invoice, _ Numbering, nextCounter func(time.Time) (int, error)) (Invoice, error) {
+	_, err := repo.Update(failing.ID, func(_ Invoice, loadNumbering NumberingLoader) (Invoice, error) {
+		_, nextCounter, err := loadNumbering()
+		if err != nil {
+			return Invoice{}, err
+		}
 		if _, err := nextCounter(issuedAt); err != nil {
 			return Invoice{}, err
 		}

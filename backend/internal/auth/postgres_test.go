@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mirac61/VentoryGo/backend/internal/db"
+	"github.com/Mirac61/VentoryGo/backend/internal/db/dbtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -100,7 +101,7 @@ func TestPostgresCreateRollsBackTenantOnDuplicateEmail(t *testing.T) {
 func TestPostgresActiveTenantReturnsTheMembership(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresMembershipStore(pool)
-	userID := createSessionUser(t, pool, "active")
+	userID := createSessionUser(t, pool)
 
 	tenantID, role, err := store.ActiveTenant(context.Background(), userID)
 	require.NoError(t, err)
@@ -115,7 +116,7 @@ func TestPostgresActiveTenantReturnsTheMembership(t *testing.T) {
 func TestPostgresActiveTenantRejectsUserWithoutMembership(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresMembershipStore(pool)
-	userID := createSessionUser(t, pool, "nomembership")
+	userID := createSessionUser(t, pool)
 
 	_, err := pool.Exec(context.Background(), `DELETE FROM memberships WHERE user_id = $1`, userID)
 	require.NoError(t, err)
@@ -179,15 +180,13 @@ func TestPostgresFindByEmailReportsUnknownEmail(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUserNotFound)
 }
 
-// Sessions haengen per ON DELETE CASCADE am User, das Cleanup aus createTestUser
+// Sessions haengen per ON DELETE CASCADE am User, das Cleanup aus dbtest
 // raeumt sie also mit ab.
-func createSessionUser(t *testing.T, pool *pgxpool.Pool, local string) uuid.UUID {
+func createSessionUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
 
-	user := newTestUser(t, testEmail(local))
-	require.NoError(t, createTestUser(t, NewPostgresRepository(pool), pool, user))
-
-	id, err := uuid.Parse(user.ID)
+	_, userID := dbtest.SeedTenant(t, pool, string(RoleOwner))
+	id, err := uuid.Parse(userID)
 	require.NoError(t, err)
 	return id
 }
@@ -220,7 +219,7 @@ func TestSessionStoreCreateAndGetRoundtrip(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "roundtrip")
+	userID := createSessionUser(t, pool)
 	expiresAt := time.Now().UTC().Add(30 * 24 * time.Hour)
 	hash := createTestSession(t, store, userID, expiresAt)
 
@@ -247,7 +246,7 @@ func TestSessionStoreGetRejectsExpiredSession(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "expired")
+	userID := createSessionUser(t, pool)
 	hash := createTestSession(t, store, userID, time.Now().UTC().Add(-time.Minute))
 
 	_, err := store.Get(context.Background(), hash)
@@ -261,7 +260,7 @@ func TestSessionStoreTouchExtendsExpiry(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "touch")
+	userID := createSessionUser(t, pool)
 	hash := createTestSession(t, store, userID, time.Now().UTC().Add(time.Hour))
 
 	extended := time.Now().UTC().Add(30 * 24 * time.Hour)
@@ -276,7 +275,7 @@ func TestSessionStoreDeleteEndsOnlyOneSession(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "twologins")
+	userID := createSessionUser(t, pool)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 	laptop := createTestSession(t, store, userID, expiresAt)
 	phone := createTestSession(t, store, userID, expiresAt)
@@ -297,11 +296,11 @@ func TestSessionStoreDeleteExpiredByUserSparesValidAndForeignSessions(t *testing
 	valid := time.Now().UTC().Add(time.Hour)
 	expired := time.Now().UTC().Add(-time.Hour)
 
-	mine := createSessionUser(t, pool, "mine")
+	mine := createSessionUser(t, pool)
 	createTestSession(t, store, mine, expired)
 	myValidHash := createTestSession(t, store, mine, valid)
 
-	other := createSessionUser(t, pool, "other")
+	other := createSessionUser(t, pool)
 	createTestSession(t, store, other, expired)
 
 	require.NoError(t, store.DeleteExpiredByUser(context.Background(), mine))
