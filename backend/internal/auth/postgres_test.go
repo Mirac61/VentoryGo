@@ -76,12 +76,7 @@ func TestPostgresCreateRollsBackTenantOnDuplicateEmail(t *testing.T) {
 
 	email := testEmail("rollback")
 	first := newTestUser(t, email)
-	firstTenant := Tenant{ID: uuid.NewString(), Name: email, CreatedAt: first.CreatedAt}
-	require.NoError(t, repo.Create(ctx, first, firstTenant))
-	t.Cleanup(func() {
-		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, first.ID)
-		_, _ = pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, firstTenant.ID)
-	})
+	require.NoError(t, createTestUser(t, repo, pool, first))
 
 	second := newTestUser(t, email)
 	secondTenant := Tenant{ID: uuid.NewString(), Name: email, CreatedAt: second.CreatedAt}
@@ -96,6 +91,23 @@ func TestPostgresCreateRollsBackTenantOnDuplicateEmail(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id = $1)`, second.ID).Scan(&membershipExists))
 	assert.False(t, membershipExists, "ein fehlgeschlagener Insert darf keine Mitgliedschaft hinterlassen")
+}
+
+func TestPostgresCreateRollsBackUserOnDuplicateTenant(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	tenantID, _ := dbtest.SeedTenant(t, pool, string(RoleOwner))
+	user := newTestUser(t, testEmail("rollback-tenant"))
+	tenant := Tenant{ID: tenantID, Name: user.Email, CreatedAt: user.CreatedAt}
+
+	require.Error(t, repo.Create(ctx, user, tenant))
+
+	var exists bool
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, user.ID).Scan(&exists))
+	assert.False(t, exists, "ein fehlgeschlagener Tenant-Insert darf keinen User hinterlassen")
 }
 
 func TestPostgresActiveTenantReturnsTheMembership(t *testing.T) {

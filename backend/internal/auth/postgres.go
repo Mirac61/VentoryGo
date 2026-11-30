@@ -57,8 +57,8 @@ func (r *PostgresRepository) Create(ctx context.Context, user User, tenant Tenan
 	}
 
 	_, err = tx.Exec(ctx,
-		`INSERT INTO memberships (user_id, tenant_id, role, created_at) VALUES ($1, $2, 'owner', $3)`,
-		user.ID, tenant.ID, user.CreatedAt)
+		`INSERT INTO memberships (user_id, tenant_id, role, created_at) VALUES ($1, $2, $3, $4)`,
+		user.ID, tenant.ID, string(RoleOwner), user.CreatedAt)
 	if err != nil {
 		return err
 	}
