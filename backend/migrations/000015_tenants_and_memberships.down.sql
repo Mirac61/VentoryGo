@@ -68,19 +68,17 @@ SET owner_id = (
     LIMIT 1
 );
 
--- Ein Mandant hat genau eine Zaehlerzeile pro Jahr. Nach dem Rollback zaehlt
--- aber pro Aussteller: ohne eigene Zeile faengt der naechste Beleg eines
--- Mitarbeiters wieder bei 1 an und kollidiert mit der Nummer des Owners.
+-- Nach dem Rollback zaehlt der wiederhergestellte Eigentuemer, auch wenn
+-- created_by fehlt und die Rechnung einem Mitglied zugeordnet wurde.
 -- Die Nummer selbst traegt Jahr und Zaehlerstand, deshalb werden sie daraus
 -- gelesen statt aus issued_at umgerechnet.
 CREATE TEMP TABLE issued_counters ON COMMIT DROP AS
-SELECT i.created_by AS user_id,
+SELECT i.owner_id AS user_id,
        i.tenant_id,
        (regexp_match(i.invoice_number, '-([0-9]{4})-([0-9]+)$'))[1]::int AS year,
        (regexp_match(i.invoice_number, '-([0-9]{4})-([0-9]+)$'))[2]::int AS counter
 FROM invoices i
-WHERE i.created_by IS NOT NULL
-  AND i.invoice_number <> '';
+WHERE i.invoice_number <> '';
 
 DO $$
 BEGIN
@@ -141,7 +139,6 @@ ALTER TABLE invoice_counters ALTER COLUMN owner_id SET NOT NULL;
 ALTER TABLE invoice_counters DROP COLUMN tenant_id;
 ALTER TABLE invoice_counters ADD PRIMARY KEY (owner_id, year);
 
--- Erst hier: invoice_counters liest invoices.created_by fuer die Zaehler.
 DROP INDEX invoices_tenant_id_created_at_idx;
 DROP INDEX invoices_tenant_id_invoice_number_key;
 
