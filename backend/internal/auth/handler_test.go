@@ -19,14 +19,16 @@ import (
 
 type fakeRepo struct {
 	created []User
+	tenants []Tenant
 	err     error
 }
 
-func (f *fakeRepo) Create(_ context.Context, user User) error {
+func (f *fakeRepo) Create(_ context.Context, user User, tenant Tenant) error {
 	if f.err != nil {
 		return f.err
 	}
 	f.created = append(f.created, user)
+	f.tenants = append(f.tenants, tenant)
 	return nil
 }
 
@@ -46,6 +48,26 @@ func (f *fakeRepo) FindByID(_ context.Context, id uuid.UUID) (User, error) {
 		}
 	}
 	return User{}, ErrUserNotFound
+}
+
+type fakeMembershipStore struct {
+	tenantID string
+	role     Role
+	err      error
+}
+
+func (f *fakeMembershipStore) ActiveTenant(context.Context, uuid.UUID) (string, Role, error) {
+	if f.err != nil {
+		return "", "", f.err
+	}
+	tenantID, role := f.tenantID, f.role
+	if tenantID == "" {
+		tenantID = "tenant-test"
+	}
+	if role == "" {
+		role = RoleOwner
+	}
+	return tenantID, role, nil
 }
 
 type fakeSessionStore struct {

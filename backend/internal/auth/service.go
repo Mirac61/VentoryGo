@@ -38,7 +38,7 @@ var dummyHash = sync.OnceValue(func() string {
 })
 
 type userRepository interface {
-	Create(ctx context.Context, user User) error
+	Create(ctx context.Context, user User, tenant Tenant) error
 	FindByEmail(ctx context.Context, email string) (User, error)
 	FindByID(ctx context.Context, id uuid.UUID) (User, error)
 }
@@ -79,14 +79,20 @@ func (s *Service) Register(ctx context.Context, email, password string) (User, e
 		return User{}, fmt.Errorf("hash password: %w", err)
 	}
 
+	now := time.Now().UTC()
 	user := User{
 		ID:           uuid.NewString(),
 		Email:        email,
 		PasswordHash: hash,
-		CreatedAt:    time.Now().UTC(),
+		CreatedAt:    now,
+	}
+	tenant := Tenant{
+		ID:        uuid.NewString(),
+		Name:      email,
+		CreatedAt: now,
 	}
 
-	if err := s.repo.Create(ctx, user); err != nil {
+	if err := s.repo.Create(ctx, user, tenant); err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
 	return user, nil

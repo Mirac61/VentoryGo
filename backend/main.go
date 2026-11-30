@@ -53,10 +53,11 @@ func main() {
 
 	authRepo := auth.NewPostgresRepository(pool)
 	sessionStore := auth.NewPostgresSessionStore(pool)
+	membershipStore := auth.NewPostgresMembershipStore(pool)
 	authService := auth.NewServiceWithSessionTTL(authRepo, sessionStore, sessionTTL, hasher)
 	authHandler := auth.NewHandler(authService, cookieSecure)
 
-	r := newRouter(handler, authHandler, sessionStore, sessionTTL, cookieSecure)
+	r := newRouter(handler, authHandler, sessionStore, membershipStore, sessionTTL, cookieSecure)
 
 	log.Print("server started")
 	if err := r.Run(":8080"); err != nil {

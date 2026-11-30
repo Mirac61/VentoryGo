@@ -21,7 +21,7 @@ func TestDefaultNumbering(t *testing.T) {
 
 	assert.Equal(t, "INV", numbering.Prefix)
 	assert.Equal(t, "Europe/Berlin", numbering.Location.String(),
-		"must match the column defaults on users")
+		"must match the column defaults on tenants")
 }
 
 func TestNewNumbering_TakesPrefixAndZone(t *testing.T) {
@@ -34,7 +34,7 @@ func TestNewNumbering_TakesPrefixAndZone(t *testing.T) {
 	assert.Equal(t, 2026, newYear.In(numbering.Location).Year(), "Auckland is a day ahead of Berlin")
 }
 
-// The zone is a tenant value from users, so a bad one must not kill the process.
+// The zone is a tenant value from tenants, so a bad one must not kill the process.
 func TestNewNumbering_UnknownZoneFailsWithoutPanic(t *testing.T) {
 	require.NotPanics(t, func() {
 		_, err := NewNumbering("INV", "Europe/Nirgendwo")

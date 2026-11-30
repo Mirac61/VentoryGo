@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mirac61/VentoryGo/backend/internal/db"
+	"github.com/Mirac61/VentoryGo/backend/internal/db/dbtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -60,10 +61,80 @@ func newTestUser(t *testing.T, email string) User {
 func createTestUser(t *testing.T, repo *PostgresRepository, pool *pgxpool.Pool, user User) error {
 	t.Helper()
 
+	tenant := Tenant{ID: uuid.NewString(), Name: user.Email, CreatedAt: user.CreatedAt}
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, user.ID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenant.ID)
 	})
-	return repo.Create(context.Background(), user)
+	return repo.Create(context.Background(), user, tenant)
+}
+
+func TestPostgresCreateRollsBackTenantOnDuplicateEmail(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	email := testEmail("rollback")
+	first := newTestUser(t, email)
+	require.NoError(t, createTestUser(t, repo, pool, first))
+
+	second := newTestUser(t, email)
+	secondTenant := Tenant{ID: uuid.NewString(), Name: email, CreatedAt: second.CreatedAt}
+
+	assert.ErrorIs(t, repo.Create(ctx, second, secondTenant), ErrEmailTaken)
+
+	var tenantExists, membershipExists bool
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1)`, secondTenant.ID).Scan(&tenantExists))
+	assert.False(t, tenantExists, "ein fehlgeschlagener Insert darf keinen Mandanten hinterlassen")
+
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id = $1)`, second.ID).Scan(&membershipExists))
+	assert.False(t, membershipExists, "ein fehlgeschlagener Insert darf keine Mitgliedschaft hinterlassen")
+}
+
+func TestPostgresCreateRollsBackUserOnDuplicateTenant(t *testing.T) {
+	pool := testPool(t)
+	repo := NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	tenantID, _ := dbtest.SeedTenant(t, pool, string(RoleOwner))
+	user := newTestUser(t, testEmail("rollback-tenant"))
+	tenant := Tenant{ID: tenantID, Name: user.Email, CreatedAt: user.CreatedAt}
+
+	require.Error(t, repo.Create(ctx, user, tenant))
+
+	var exists bool
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, user.ID).Scan(&exists))
+	assert.False(t, exists, "ein fehlgeschlagener Tenant-Insert darf keinen User hinterlassen")
+}
+
+func TestPostgresActiveTenantReturnsTheMembership(t *testing.T) {
+	pool := testPool(t)
+	store := NewPostgresMembershipStore(pool)
+	userID := createSessionUser(t, pool)
+
+	tenantID, role, err := store.ActiveTenant(context.Background(), userID)
+	require.NoError(t, err)
+	assert.Equal(t, RoleOwner, role)
+
+	var want string
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT tenant_id FROM memberships WHERE user_id = $1`, userID).Scan(&want))
+	assert.Equal(t, want, tenantID)
+}
+
+func TestPostgresActiveTenantRejectsUserWithoutMembership(t *testing.T) {
+	pool := testPool(t)
+	store := NewPostgresMembershipStore(pool)
+	userID := createSessionUser(t, pool)
+
+	_, err := pool.Exec(context.Background(), `DELETE FROM memberships WHERE user_id = $1`, userID)
+	require.NoError(t, err)
+
+	_, _, err = store.ActiveTenant(context.Background(), userID)
+	assert.ErrorIs(t, err, ErrNoTenant)
 }
 
 func TestPostgresCreateStoresUser(t *testing.T) {
@@ -121,15 +192,13 @@ func TestPostgresFindByEmailReportsUnknownEmail(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUserNotFound)
 }
 
-// Sessions haengen per ON DELETE CASCADE am User, das Cleanup aus createTestUser
+// Sessions haengen per ON DELETE CASCADE am User, das Cleanup aus dbtest
 // raeumt sie also mit ab.
-func createSessionUser(t *testing.T, pool *pgxpool.Pool, local string) uuid.UUID {
+func createSessionUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
 
-	user := newTestUser(t, testEmail(local))
-	require.NoError(t, createTestUser(t, NewPostgresRepository(pool), pool, user))
-
-	id, err := uuid.Parse(user.ID)
+	_, userID := dbtest.SeedTenant(t, pool, string(RoleOwner))
+	id, err := uuid.Parse(userID)
 	require.NoError(t, err)
 	return id
 }
@@ -162,7 +231,7 @@ func TestSessionStoreCreateAndGetRoundtrip(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "roundtrip")
+	userID := createSessionUser(t, pool)
 	expiresAt := time.Now().UTC().Add(30 * 24 * time.Hour)
 	hash := createTestSession(t, store, userID, expiresAt)
 
@@ -189,7 +258,7 @@ func TestSessionStoreGetRejectsExpiredSession(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "expired")
+	userID := createSessionUser(t, pool)
 	hash := createTestSession(t, store, userID, time.Now().UTC().Add(-time.Minute))
 
 	_, err := store.Get(context.Background(), hash)
@@ -203,7 +272,7 @@ func TestSessionStoreTouchExtendsExpiry(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "touch")
+	userID := createSessionUser(t, pool)
 	hash := createTestSession(t, store, userID, time.Now().UTC().Add(time.Hour))
 
 	extended := time.Now().UTC().Add(30 * 24 * time.Hour)
@@ -218,7 +287,7 @@ func TestSessionStoreDeleteEndsOnlyOneSession(t *testing.T) {
 	pool := testPool(t)
 	store := NewPostgresSessionStore(pool)
 
-	userID := createSessionUser(t, pool, "twologins")
+	userID := createSessionUser(t, pool)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 	laptop := createTestSession(t, store, userID, expiresAt)
 	phone := createTestSession(t, store, userID, expiresAt)
@@ -239,11 +308,11 @@ func TestSessionStoreDeleteExpiredByUserSparesValidAndForeignSessions(t *testing
 	valid := time.Now().UTC().Add(time.Hour)
 	expired := time.Now().UTC().Add(-time.Hour)
 
-	mine := createSessionUser(t, pool, "mine")
+	mine := createSessionUser(t, pool)
 	createTestSession(t, store, mine, expired)
 	myValidHash := createTestSession(t, store, mine, valid)
 
-	other := createSessionUser(t, pool, "other")
+	other := createSessionUser(t, pool)
 	createTestSession(t, store, other, expired)
 
 	require.NoError(t, store.DeleteExpiredByUser(context.Background(), mine))

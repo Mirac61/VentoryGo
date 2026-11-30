@@ -11,7 +11,7 @@ import (
 
 const maxRenewInterval = 15 * time.Minute
 
-func RequireAuth(sessions SessionStore, ttl time.Duration, cookieSecure bool) gin.HandlerFunc {
+func RequireAuth(sessions SessionStore, memberships MembershipStore, ttl time.Duration, cookieSecure bool) gin.HandlerFunc {
 	renewInterval := min(maxRenewInterval, ttl/2)
 	return func(c *gin.Context) {
 		token, err := c.Cookie("session")
@@ -31,6 +31,13 @@ func RequireAuth(sessions SessionStore, ttl time.Duration, cookieSecure bool) gi
 			c.Abort()
 			return
 		}
+
+		tenantID, role, err := memberships.ActiveTenant(c.Request.Context(), session.UserID)
+		if err != nil {
+			httperror.WriteError(c, err)
+			c.Abort()
+			return
+		}
 		now := time.Now().UTC()
 		lastTouch := session.ExpiresAt.Add(-ttl)
 		if lastTouch.Before(now.Add(-renewInterval)) {
@@ -40,7 +47,23 @@ func RequireAuth(sessions SessionStore, ttl time.Duration, cookieSecure bool) gi
 				setSessionCookie(c, token, int(ttl.Seconds()), cookieSecure)
 			}
 		}
-		c.Set("user_id", session.UserID)
+		SetUserID(c, session.UserID)
+		SetTenantID(c, tenantID)
+		SetRole(c, role)
+		c.Next()
+	}
+}
+
+// RequireOwner is mounted after RequireAuth. It answers 403 for members and
+// never reveals whether the target resource exists.
+func RequireOwner() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, ok := RoleOf(c)
+		if !ok || role != RoleOwner {
+			httperror.WriteError(c, ErrForbidden)
+			c.Abort()
+			return
+		}
 		c.Next()
 	}
 }

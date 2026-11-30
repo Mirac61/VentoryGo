@@ -28,6 +28,16 @@ var (
 		Code:    "USER_NOT_FOUND",
 		Message: "user not found",
 	}
+	ErrNoTenant = &httperror.Error{
+		Status:  http.StatusForbidden,
+		Code:    "TENANT_REQUIRED",
+		Message: "no tenant membership",
+	}
+	ErrForbidden = &httperror.Error{
+		Status:  http.StatusForbidden,
+		Code:    "FORBIDDEN",
+		Message: "forbidden",
+	}
 )
 
 // ErrMismatchedPassword and ErrInvalidHash stay plain errors: they are

@@ -14,7 +14,7 @@ const invoiceColumns = `
 	id, invoice_number, status, created_at, issued_at, payment_due_at, service_date, currency, 
 	sender_name, sender_street, sender_zip, sender_city, sender_country, sender_email, sender_phone, sender_tax_id, sender_vat_id, sender_tax_number, sender_iban, sender_bic, sender_bank_name,
 	recipient_name, recipient_street, recipient_zip, recipient_city, recipient_country, recipient_email, recipient_phone, recipient_tax_id,
-	net_total, vat_amount, gross_total, notes, owner_id, vat_exempt, title`
+	net_total, vat_amount, gross_total, notes, tenant_id, created_by, vat_exempt, title`
 
 const itemColumns = `id, invoice_id, position, description, quantity, unit_price, unit, total, vat_rate`
 
@@ -37,17 +37,28 @@ func numberOrEmpty(n *string) string {
 	return *n
 }
 
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func scanInvoice(row rowScanner) (Invoice, error) {
 	var invoice Invoice
 	var number string
+	var createdBy *string
 	err := row.Scan(
 		&invoice.ID, &number, &invoice.Status, &invoice.CreatedAt, &invoice.IssuedAt, &invoice.PaymentDueAt, &invoice.ServiceDate, &invoice.Currency,
 		&invoice.Sender.Name, &invoice.Sender.Street, &invoice.Sender.Zip, &invoice.Sender.City, &invoice.Sender.Country, &invoice.Sender.Email, &invoice.Sender.Phone, &invoice.Sender.TaxID, &invoice.Sender.VatID, &invoice.Sender.TaxNumber, &invoice.Sender.IBAN, &invoice.Sender.BIC, &invoice.Sender.BankName,
 		&invoice.Recipient.Name, &invoice.Recipient.Street, &invoice.Recipient.Zip, &invoice.Recipient.City, &invoice.Recipient.Country, &invoice.Recipient.Email, &invoice.Recipient.Phone, &invoice.Recipient.TaxID,
-		&invoice.NetTotal, &invoice.VATAmount, &invoice.GrossTotal, &invoice.Notes, &invoice.OwnerID, &invoice.VatExempt, &invoice.Title,
+		&invoice.NetTotal, &invoice.VATAmount, &invoice.GrossTotal, &invoice.Notes, &invoice.TenantID, &createdBy, &invoice.VatExempt, &invoice.Title,
 	)
 	if number != "" {
 		invoice.InvoiceNumber = &number
+	}
+	if createdBy != nil {
+		invoice.CreatedBy = *createdBy
 	}
 	return invoice, err
 }
@@ -101,10 +112,10 @@ type queryer interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func (r *PostgresRepository) GetByID(id string, ownerID string) (Invoice, error) {
+func (r *PostgresRepository) GetByID(id string, tenantID string) (Invoice, error) {
 	ctx := context.Background()
 
-	invoice, err := scanInvoice(r.pool.QueryRow(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE id = $1 AND owner_id = $2`, id, ownerID))
+	invoice, err := scanInvoice(r.pool.QueryRow(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE id = $1 AND tenant_id = $2`, id, tenantID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invoice{}, ErrNotFound
 	}
@@ -119,10 +130,10 @@ func (r *PostgresRepository) GetByID(id string, ownerID string) (Invoice, error)
 	return invoice, nil
 }
 
-func (r *PostgresRepository) GetAll(ownerID string) ([]Invoice, error) {
+func (r *PostgresRepository) GetAll(tenantID string) ([]Invoice, error) {
 	ctx := context.Background()
 
-	rows, err := r.pool.Query(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE owner_id = $1 ORDER BY created_at`, ownerID)
+	rows, err := r.pool.Query(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE tenant_id = $1 ORDER BY created_at`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +191,8 @@ func (r *PostgresRepository) GetAll(ownerID string) ([]Invoice, error) {
 	return invoices, nil
 }
 
-func (r *PostgresRepository) Create(invoice Invoice, ownerID string) (Invoice, error) {
-	invoice.OwnerID = ownerID
+func (r *PostgresRepository) Create(invoice Invoice, tenantID string) (Invoice, error) {
+	invoice.TenantID = tenantID
 
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
@@ -209,18 +220,18 @@ func (r *PostgresRepository) Create(invoice Invoice, ownerID string) (Invoice, e
 func insertInvoice(ctx context.Context, tx pgx.Tx, invoice Invoice) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO invoices (`+invoiceColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)
 	`, invoice.ID, numberOrEmpty(invoice.InvoiceNumber), invoice.Status, invoice.CreatedAt, invoice.IssuedAt, invoice.PaymentDueAt, invoice.ServiceDate, invoice.Currency,
 		invoice.Sender.Name, invoice.Sender.Street, invoice.Sender.Zip, invoice.Sender.City, invoice.Sender.Country, invoice.Sender.Email, invoice.Sender.Phone, invoice.Sender.TaxID, invoice.Sender.VatID, invoice.Sender.TaxNumber, invoice.Sender.IBAN, invoice.Sender.BIC, invoice.Sender.BankName,
 		invoice.Recipient.Name, invoice.Recipient.Street, invoice.Recipient.Zip, invoice.Recipient.City, invoice.Recipient.Country, invoice.Recipient.Email, invoice.Recipient.Phone, invoice.Recipient.TaxID,
-		invoice.NetTotal, invoice.VATAmount, invoice.GrossTotal, invoice.Notes, invoice.OwnerID, invoice.VatExempt, invoice.Title)
+		invoice.NetTotal, invoice.VATAmount, invoice.GrossTotal, invoice.Notes, invoice.TenantID, optionalString(invoice.CreatedBy), invoice.VatExempt, invoice.Title)
 	return err
 }
 
-func (r *PostgresRepository) Delete(id string, ownerID string) error {
+func (r *PostgresRepository) Delete(id string, tenantID string) error {
 	ctx := context.Background()
 
-	tag, err := r.pool.Exec(ctx, `DELETE FROM invoices WHERE id = $1 AND owner_id = $2`, id, ownerID)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM invoices WHERE id = $1 AND tenant_id = $2`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -230,20 +241,20 @@ func (r *PostgresRepository) Delete(id string, ownerID string) error {
 	return nil
 }
 
-func nextInvoiceCounter(ctx context.Context, tx pgx.Tx, ownerID string, now time.Time) (int, error) {
+func nextInvoiceCounter(ctx context.Context, tx pgx.Tx, tenantID string, now time.Time) (int, error) {
 	var counter int
 	err := tx.QueryRow(ctx, `
-		INSERT INTO invoice_counters (owner_id, year, counter) VALUES ($1, $2, 1)
-		ON CONFLICT (owner_id, year) DO UPDATE SET counter = invoice_counters.counter + 1
+		INSERT INTO invoice_counters (tenant_id, year, counter) VALUES ($1, $2, 1)
+		ON CONFLICT (tenant_id, year) DO UPDATE SET counter = invoice_counters.counter + 1
 		RETURNING counter
-	`, ownerID, now.Year()).Scan(&counter)
+	`, tenantID, now.Year()).Scan(&counter)
 	if err != nil {
 		return 0, err
 	}
 	return counter, nil
 }
 
-func (r *PostgresRepository) Update(id string, fn UpdateFunc, ownerID string) (Invoice, error) {
+func (r *PostgresRepository) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -251,7 +262,7 @@ func (r *PostgresRepository) Update(id string, fn UpdateFunc, ownerID string) (I
 	}
 	defer tx.Rollback(ctx)
 
-	existing, err := scanInvoice(tx.QueryRow(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE id = $1 AND owner_id = $2 FOR UPDATE`, id, ownerID))
+	existing, err := scanInvoice(tx.QueryRow(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invoice{}, ErrNotFound
 	}
@@ -264,28 +275,30 @@ func (r *PostgresRepository) Update(id string, fn UpdateFunc, ownerID string) (I
 		return Invoice{}, err
 	}
 
-	nextCounter := func(now time.Time) (int, error) {
-		return nextInvoiceCounter(ctx, tx, existing.OwnerID, now)
+	loadNumbering := func() (Numbering, func(time.Time) (int, error), error) {
+		var prefix, timezone string
+		err := tx.QueryRow(ctx, `SELECT number_prefix, timezone FROM tenants WHERE id = $1`, existing.TenantID).Scan(&prefix, &timezone)
+		if err != nil {
+			return Numbering{}, nil, err
+		}
+		numbering, err := NewNumbering(prefix, timezone)
+		if err != nil {
+			return Numbering{}, nil, err
+		}
+		return numbering, func(now time.Time) (int, error) {
+			return nextInvoiceCounter(ctx, tx, existing.TenantID, now)
+		}, nil
 	}
 
-	var prefix, timezone string
-	err = tx.QueryRow(ctx, `SELECT number_prefix, timezone FROM users WHERE id = $1`, existing.OwnerID).Scan(&prefix, &timezone)
-	if err != nil {
-		return Invoice{}, err
-	}
-	numbering, err := NewNumbering(prefix, timezone)
-	if err != nil {
-		return Invoice{}, err
-	}
-
-	updated, err := fn(existing, numbering, nextCounter)
+	updated, err := fn(existing, loadNumbering)
 	if err != nil {
 		return Invoice{}, err
 	}
 	updated.ID = existing.ID
-	updated.OwnerID = existing.OwnerID
+	updated.TenantID = existing.TenantID
+	updated.CreatedBy = existing.CreatedBy
 
-	// owner_id steht bewusst in keinem SET: der Owner ist unveraenderlich. Im
+	// tenant_id steht bewusst in keinem SET: der Mandant ist unveraenderlich. Im
 	// WHERE steht er trotzdem, damit ein falsch gebautes UPDATE keine fremde
 	// Zeile treffen kann.
 	_, err = tx.Exec(ctx, `
@@ -294,11 +307,11 @@ func (r *PostgresRepository) Update(id string, fn UpdateFunc, ownerID string) (I
 			sender_name = $7, sender_street = $8, sender_zip = $9, sender_city = $10, sender_country = $11, sender_email = $12, sender_phone = $13, sender_tax_id = $14, sender_vat_id = $15, sender_tax_number = $16, sender_iban = $17, sender_bic = $18, sender_bank_name = $19,
 			recipient_name = $20, recipient_street = $21, recipient_zip = $22, recipient_city = $23, recipient_country = $24, recipient_email = $25, recipient_phone = $26, recipient_tax_id = $27,
 			net_total = $28, vat_amount = $29, gross_total = $30, notes = $31, vat_exempt = $32, title = $33
-		WHERE id = $34 AND owner_id = $35
+		WHERE id = $34 AND tenant_id = $35
 	`, numberOrEmpty(updated.InvoiceNumber), updated.Status, updated.IssuedAt, updated.PaymentDueAt, updated.ServiceDate, updated.Currency,
 		updated.Sender.Name, updated.Sender.Street, updated.Sender.Zip, updated.Sender.City, updated.Sender.Country, updated.Sender.Email, updated.Sender.Phone, updated.Sender.TaxID, updated.Sender.VatID, updated.Sender.TaxNumber, updated.Sender.IBAN, updated.Sender.BIC, updated.Sender.BankName,
 		updated.Recipient.Name, updated.Recipient.Street, updated.Recipient.Zip, updated.Recipient.City, updated.Recipient.Country, updated.Recipient.Email, updated.Recipient.Phone, updated.Recipient.TaxID,
-		updated.NetTotal, updated.VATAmount, updated.GrossTotal, updated.Notes, updated.VatExempt, updated.Title, updated.ID, updated.OwnerID)
+		updated.NetTotal, updated.VATAmount, updated.GrossTotal, updated.Notes, updated.VatExempt, updated.Title, updated.ID, updated.TenantID)
 	if err != nil {
 		return Invoice{}, err
 	}

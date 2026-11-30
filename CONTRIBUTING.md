@@ -142,8 +142,9 @@ Schema-Änderungen brauchen einen Hinweis im PR, wenn das Frontend davon betroff
 Die Postgres-Tests löschen Zeilen und laufen deshalb gegen eine eigene Datenbank. Einmalig:
 
 ```bash
-docker compose exec postgres psql -U invoice_user -d invoice_db \
-  -c "CREATE DATABASE invoice_test OWNER invoice_user;"
+# POSTGRES_USER/DB stehen nur im Container, nicht in der Host-Shell.
+docker compose exec postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE invoice_test;"'
 set -a; source backend/.env; set +a
 migrate -path backend/migrations -database "$TEST_DATABASE_URL" up
 ```

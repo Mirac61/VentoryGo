@@ -6,8 +6,8 @@ import (
 )
 
 type counterKey struct {
-	ownerID string
-	year    int
+	tenantID string
+	year     int
 }
 
 type Repository struct {
@@ -26,11 +26,11 @@ func NewRepository() *Repository {
 	}
 }
 
-func (r *Repository) SetNumbering(ownerID string, numbering Numbering) {
+func (r *Repository) SetNumbering(tenantID string, numbering Numbering) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.numbering[ownerID] = numbering
+	r.numbering[tenantID] = numbering
 }
 
 func cloneInvoice(invoice Invoice) Invoice {
@@ -38,52 +38,52 @@ func cloneInvoice(invoice Invoice) Invoice {
 	return invoice
 }
 
-func (r *Repository) nextCounter(ownerID string, now time.Time) (int, error) {
+func (r *Repository) nextCounter(tenantID string, now time.Time) (int, error) {
 	r.counterMu.Lock()
 	defer r.counterMu.Unlock()
 
-	key := counterKey{ownerID: ownerID, year: now.Year()}
+	key := counterKey{tenantID: tenantID, year: now.Year()}
 	r.counters[key]++
 	return r.counters[key], nil
 }
 
-// Ein leerer Owner wird abgewiesen, obwohl der Service ihn schon abfaengt:
-// owner_id ist in Postgres NOT NULL mit Foreign Key, das In-Memory-Repo waere
-// sonst nachsichtiger als die Datenbank, die es in Tests vertritt.
-func (r *Repository) Create(invoice Invoice, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
+// Ein leerer Mandant wird abgewiesen: tenant_id ist in Postgres NOT NULL mit
+// Foreign Key, das In-Memory-Repo waere sonst nachsichtiger als die Datenbank,
+// die es in Tests vertritt.
+func (r *Repository) Create(invoice Invoice, tenantID string) (Invoice, error) {
+	if tenantID == "" {
+		return Invoice{}, ErrMissingTenant
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	invoice.OwnerID = ownerID
+	invoice.TenantID = tenantID
 	stored := cloneInvoice(invoice)
 	r.invoices[stored.ID] = stored
 	return cloneInvoice(stored), nil
 }
 
-// Fremder Owner liefert ErrNotFound wie eine unbekannte ID: sonst waere an der
+// Fremder Mandant liefert ErrNotFound wie eine unbekannte ID: sonst waere an der
 // Antwort ablesbar, dass die Rechnung existiert.
-func (r *Repository) GetByID(id string, ownerID string) (Invoice, error) {
+func (r *Repository) GetByID(id string, tenantID string) (Invoice, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	invoice, ok := r.invoices[id]
-	if !ok || invoice.OwnerID != ownerID {
+	if !ok || invoice.TenantID != tenantID {
 		return Invoice{}, ErrNotFound
 	}
 	return cloneInvoice(invoice), nil
 }
 
-func (r *Repository) GetAll(ownerID string) ([]Invoice, error) {
+func (r *Repository) GetAll(tenantID string) ([]Invoice, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	result := make([]Invoice, 0, len(r.invoices))
 	for _, invoice := range r.invoices {
-		if invoice.OwnerID != ownerID {
+		if invoice.TenantID != tenantID {
 			continue
 		}
 		result = append(result, cloneInvoice(invoice))
@@ -91,47 +91,52 @@ func (r *Repository) GetAll(ownerID string) ([]Invoice, error) {
 	return result, nil
 }
 
-func (r *Repository) Delete(id string, ownerID string) error {
+func (r *Repository) Delete(id string, tenantID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if invoice, ok := r.invoices[id]; !ok || invoice.OwnerID != ownerID {
+	if invoice, ok := r.invoices[id]; !ok || invoice.TenantID != tenantID {
 		return ErrNotFound
 	}
 	delete(r.invoices, id)
 	return nil
 }
 
-// UpdateFunc mutates an invoice. It runs inside the repository transaction so
-// that read, modify and write happen atomically. nextCounter draws the next
-// counter of the given year from the same transaction and must only be called
-// when the number is actually used.
-type UpdateFunc func(existing Invoice, numbering Numbering, nextCounter func(now time.Time) (int, error)) (Invoice, error)
+// NumberingLoader resolves numbering and the counter inside the repository
+// transaction. Update callbacks that never issue an invoice must not call it,
+// so Postgres can keep the tenants query out of plain updates.
+type NumberingLoader func() (Numbering, func(now time.Time) (int, error), error)
 
-func (r *Repository) Update(id string, fn UpdateFunc, ownerID string) (Invoice, error) {
+// UpdateFunc mutates an invoice. It runs inside the repository transaction so
+// that read, modify and write happen atomically.
+type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader) (Invoice, error)
+
+func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	existing, ok := r.invoices[id]
-	if !ok || existing.OwnerID != ownerID {
+	if !ok || existing.TenantID != tenantID {
 		return Invoice{}, ErrNotFound
 	}
 
-	numbering, found := r.numbering[existing.OwnerID]
-	if !found {
-		numbering = DefaultNumbering()
+	loadNumbering := func() (Numbering, func(now time.Time) (int, error), error) {
+		numbering, found := r.numbering[existing.TenantID]
+		if !found {
+			numbering = DefaultNumbering()
+		}
+		return numbering, func(now time.Time) (int, error) {
+			return r.nextCounter(existing.TenantID, now)
+		}, nil
 	}
 
-	nextCounter := func(now time.Time) (int, error) {
-		return r.nextCounter(existing.OwnerID, now)
-	}
-
-	updated, err := fn(cloneInvoice(existing), numbering, nextCounter)
+	updated, err := fn(cloneInvoice(existing), loadNumbering)
 	if err != nil {
 		return Invoice{}, err
 	}
 	updated.ID = existing.ID
-	updated.OwnerID = existing.OwnerID
+	updated.TenantID = existing.TenantID
+	updated.CreatedBy = existing.CreatedBy
 
 	stored := cloneInvoice(updated)
 	r.invoices[id] = stored

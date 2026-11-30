@@ -11,11 +11,11 @@ import (
 )
 
 type invoiceRepository interface {
-	Create(invoice Invoice, ownerID string) (Invoice, error)
-	GetByID(id string, ownerID string) (Invoice, error)
-	GetAll(ownerID string) ([]Invoice, error)
-	Delete(id string, ownerID string) error
-	Update(id string, fn UpdateFunc, ownerID string) (Invoice, error)
+	Create(invoice Invoice, tenantID string) (Invoice, error)
+	GetByID(id string, tenantID string) (Invoice, error)
+	GetAll(tenantID string) ([]Invoice, error)
+	Delete(id string, tenantID string) error
+	Update(id string, fn UpdateFunc, tenantID string) (Invoice, error)
 }
 
 type Service struct {
@@ -165,10 +165,7 @@ func validateForIssue(invoice Invoice) error {
 	return nil
 }
 
-func (s *Service) Create(invoice Invoice, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
-	}
+func (s *Service) Create(invoice Invoice, tenantID string) (Invoice, error) {
 	if err := validateInvoiceData(invoice.Items); err != nil {
 		return Invoice{}, err
 	}
@@ -199,7 +196,7 @@ func (s *Service) Create(invoice Invoice, ownerID string) (Invoice, error) {
 	}
 	invoice.LegalNotices = LegalNotices(invoice)
 
-	return s.repo.Create(invoice, ownerID)
+	return s.repo.Create(invoice, tenantID)
 }
 
 func fillBreakdown(inv *Invoice) error {
@@ -214,11 +211,8 @@ func fillBreakdown(inv *Invoice) error {
 	return nil
 }
 
-func (s *Service) GetByID(id string, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
-	}
-	invoice, err := s.repo.GetByID(id, ownerID)
+func (s *Service) GetByID(id string, tenantID string) (Invoice, error) {
+	invoice, err := s.repo.GetByID(id, tenantID)
 	if err != nil {
 		return Invoice{}, err
 	}
@@ -229,11 +223,8 @@ func (s *Service) GetByID(id string, ownerID string) (Invoice, error) {
 	return invoice, nil
 }
 
-func (s *Service) GetAll(ownerID string) ([]Invoice, error) {
-	if ownerID == "" {
-		return nil, ErrMissingOwner
-	}
-	invoices, err := s.repo.GetAll(ownerID)
+func (s *Service) GetAll(tenantID string) ([]Invoice, error) {
+	invoices, err := s.repo.GetAll(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -246,25 +237,19 @@ func (s *Service) GetAll(ownerID string) ([]Invoice, error) {
 	return invoices, nil
 }
 
-func (s *Service) Delete(id string, ownerID string) error {
-	if ownerID == "" {
-		return ErrMissingOwner
-	}
-	invoice, err := s.repo.GetByID(id, ownerID)
+func (s *Service) Delete(id string, tenantID string) error {
+	invoice, err := s.repo.GetByID(id, tenantID)
 	if err != nil {
 		return err
 	}
 	if invoice.Status != StatusDraft {
 		return ErrNotDeletable
 	}
-	return s.repo.Delete(id, ownerID)
+	return s.repo.Delete(id, tenantID)
 }
 
-func (s *Service) Update(id string, replacement Invoice, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
-	}
-	mutate := func(invoice Invoice, _ Numbering, _ func(time.Time) (int, error)) (Invoice, error) {
+func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -274,6 +259,8 @@ func (s *Service) Update(id string, replacement Invoice, ownerID string) (Invoic
 		replacement.Status = invoice.Status
 		replacement.CreatedAt = invoice.CreatedAt
 		replacement.IssuedAt = invoice.IssuedAt
+		replacement.TenantID = invoice.TenantID
+		replacement.CreatedBy = invoice.CreatedBy
 
 		if replacement.Currency == "" {
 			replacement.Currency = invoice.Currency
@@ -296,14 +283,11 @@ func (s *Service) Update(id string, replacement Invoice, ownerID string) (Invoic
 		replacement.LegalNotices = LegalNotices(replacement)
 		return replacement, nil
 	}
-	return s.repo.Update(id, mutate, ownerID)
+	return s.repo.Update(id, mutate, tenantID)
 }
 
-func (s *Service) PartialUpdate(id string, patch InvoicePatch, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
-	}
-	mutate := func(invoice Invoice, _ Numbering, _ func(time.Time) (int, error)) (Invoice, error) {
+func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -358,14 +342,11 @@ func (s *Service) PartialUpdate(id string, patch InvoicePatch, ownerID string) (
 		invoice.LegalNotices = LegalNotices(invoice)
 		return invoice, nil
 	}
-	return s.repo.Update(id, mutate, ownerID)
+	return s.repo.Update(id, mutate, tenantID)
 }
 
-func (s *Service) Issue(id string, ownerID string) (Invoice, error) {
-	if ownerID == "" {
-		return Invoice{}, ErrMissingOwner
-	}
-	return s.repo.Update(id, func(invoice Invoice, numbering Numbering, nextCounter func(time.Time) (int, error)) (Invoice, error) {
+func (s *Service) Issue(id string, tenantID string) (Invoice, error) {
+	return s.repo.Update(id, func(invoice Invoice, loadNumbering NumberingLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrInvalidTransition
 		}
@@ -373,6 +354,10 @@ func (s *Service) Issue(id string, ownerID string) (Invoice, error) {
 			return Invoice{}, err
 		}
 
+		numbering, nextCounter, err := loadNumbering()
+		if err != nil {
+			return Invoice{}, err
+		}
 		// Nummer und issuedAt kommen aus demselben Zeitpunkt, sonst kann das
 		// Jahr in der Nummer am Silvesterabend vom Jahr in issuedAt abweichen.
 		now := s.now().In(numbering.Location).Truncate(time.Microsecond)
@@ -387,5 +372,5 @@ func (s *Service) Issue(id string, ownerID string) (Invoice, error) {
 		invoice.InvoiceNumber = &number
 		invoice.LegalNotices = LegalNotices(invoice)
 		return invoice, nil
-	}, ownerID)
+	}, tenantID)
 }

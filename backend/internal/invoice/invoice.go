@@ -43,7 +43,8 @@ type Invoice struct {
 	GrossTotal    Money               `json:"grossTotal"`
 	LegalNotices  []string            `json:"legalNotices"`
 	Notes         string              `json:"notes"`
-	OwnerID       string              `json:"-"`
+	TenantID      string              `json:"-"`
+	CreatedBy     string              `json:"-"`
 }
 
 type Contact struct {

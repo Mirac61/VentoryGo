@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mirac61/VentoryGo/backend/internal/auth"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,9 +24,12 @@ func setupRouter() (*gin.Engine, *Service) {
 	})
 
 	r := gin.New()
-	// Steht hier fuer RequireAuth: die Handler lesen den Owner aus dem Context,
+	// Steht hier fuer RequireAuth: die Handler lesen Mandant und User aus dem Context,
 	// die Session selbst ist nicht Gegenstand dieser Tests.
-	r.Use(func(c *gin.Context) { c.Set("user_id", testOwnerID) })
+	r.Use(func(c *gin.Context) {
+		auth.SetUserID(c, testUserID)
+		auth.SetTenantID(c, testTenant)
+	})
 	r.POST("/api/invoices", handler.Create)
 	r.POST("/api/invoices/:id/issue", handler.Issue)
 	r.GET("/api/invoices", handler.GetAll)
@@ -60,6 +64,26 @@ func doRequest(r *gin.Engine, method, path string, body any) *httptest.ResponseR
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
+}
+
+func TestTenantFromContextRejectsMissingOrEmptyTenant(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*gin.Context)
+	}{
+		{"missing", func(*gin.Context) {}},
+		{"empty", func(c *gin.Context) { auth.SetTenantID(c, "") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			tc.set(c)
+
+			_, err := tenantFromContext(c)
+
+			assert.ErrorIs(t, err, ErrMissingTenant)
+		})
+	}
 }
 
 // helper: create an invoice through the API and return its ID
