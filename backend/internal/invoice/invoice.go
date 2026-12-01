@@ -24,28 +24,28 @@ const (
 )
 
 type Invoice struct {
-	ID            string              `json:"id"`
-	InvoiceNumber *string             `json:"invoiceNumber"`
-	Title         string              `json:"title" binding:"max=200"`
-	Status        InvoiceStatus       `json:"status"`
-	VatExempt     bool                `json:"vatExempt"`
-	CreatedAt     time.Time           `json:"createdAt"`
-	IssuedAt      time.Time           `json:"issuedAt"`
-	ServiceDate   time.Time           `json:"serviceDate"`
-	Currency      string              `json:"currency" binding:"omitempty,len=3,currency"`
-	PaymentDueAt  time.Time           `json:"paymentDueAt" binding:"required"`
-	Sender        Issuer              `json:"sender"`
-	Recipient     Contact             `json:"recipient"`
-	Items         []LineItem          `json:"items" binding:"required,min=1,dive"`
-	VatBreakdown  []VATBreakdownEntry `json:"vatBreakdown"`
-	NetTotal      Money               `json:"netTotal"`
-	VATAmount     Money               `json:"vatAmount"`
-	GrossTotal    Money               `json:"grossTotal"`
-	LegalNotices  []string            `json:"legalNotices"`
-	Notes         string              `json:"notes"`
-	TenantID      string              `json:"-"`
-	CreatedBy     string              `json:"-"`
-	SenderFromProfile bool `json:"-"`
+	ID                string              `json:"id"`
+	InvoiceNumber     *string             `json:"invoiceNumber"`
+	Title             string              `json:"title" binding:"max=200"`
+	Status            InvoiceStatus       `json:"status"`
+	VatExempt         bool                `json:"vatExempt"`
+	CreatedAt         time.Time           `json:"createdAt"`
+	IssuedAt          time.Time           `json:"issuedAt"`
+	ServiceDate       time.Time           `json:"serviceDate"`
+	Currency          string              `json:"currency" binding:"omitempty,len=3,currency"`
+	PaymentDueAt      time.Time           `json:"paymentDueAt" binding:"required"`
+	Sender            Issuer              `json:"sender"`
+	Recipient         Contact             `json:"recipient"`
+	Items             []LineItem          `json:"items" binding:"required,min=1,dive"`
+	VatBreakdown      []VATBreakdownEntry `json:"vatBreakdown"`
+	NetTotal          Money               `json:"netTotal"`
+	VATAmount         Money               `json:"vatAmount"`
+	GrossTotal        Money               `json:"grossTotal"`
+	LegalNotices      []string            `json:"legalNotices"`
+	Notes             string              `json:"notes"`
+	TenantID          string              `json:"-"`
+	CreatedBy         string              `json:"-"`
+	SenderFromProfile bool                `json:"-"`
 }
 
 // isEmpty reports whether every sender field is zero, so callers fall back
