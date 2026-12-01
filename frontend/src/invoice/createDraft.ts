@@ -10,6 +10,9 @@ const DEFAULT_PAYMENT_TERM_DAYS = 14
 // vatExempt (§ 19 UStG) is deliberately not set here: it belongs to the
 // company profile, not to a single invoice, and the editor never toggles it.
 // Until the backend sets it from the profile, every draft starts with 19 %.
+//
+// sender stays out of the body: the backend fills it from the tenant profile
+// and keeps following profile changes until the draft is issued.
 export function createDraft(): Promise<Invoice> {
     const dueDate = new Date()
     dueDate.setDate(dueDate.getDate() + DEFAULT_PAYMENT_TERM_DAYS)
@@ -18,7 +21,6 @@ export function createDraft(): Promise<Invoice> {
         method: 'POST',
         body: {
             paymentDueAt: dueDate.toISOString(),
-            sender: { country: 'Deutschland' },
             recipient: { country: 'Deutschland' },
             items: [{ description: 'Leistung', quantity: 1, unitPrice: 0, unit: '', vatRate: 1900 }],
         },

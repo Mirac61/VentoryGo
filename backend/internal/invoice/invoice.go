@@ -45,6 +45,16 @@ type Invoice struct {
 	Notes         string              `json:"notes"`
 	TenantID      string              `json:"-"`
 	CreatedBy     string              `json:"-"`
+	// SenderFromProfile marks a draft whose sender still follows the tenant
+	// profile. Issue copies the profile into the row and clears it.
+	SenderFromProfile bool `json:"-"`
+}
+
+// isEmpty reports whether the request carried no sender block at all.
+func (i Issuer) isEmpty() bool {
+	return i.Contact == (Contact{}) &&
+		i.VatID == "" && i.TaxNumber == "" && i.IBAN == "" && i.BIC == "" &&
+		i.BankName == "" && len(i.Logo) == 0 && i.AccentColor == ""
 }
 
 type Contact struct {

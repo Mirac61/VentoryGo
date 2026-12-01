@@ -13,6 +13,7 @@ type counterKey struct {
 type Repository struct {
 	invoices  map[string]Invoice
 	numbering map[string]Numbering
+	profiles  map[string]Issuer
 	counters  map[counterKey]int
 	mu        sync.RWMutex
 	counterMu sync.Mutex
@@ -22,8 +23,24 @@ func NewRepository() *Repository {
 	return &Repository{
 		invoices:  make(map[string]Invoice),
 		numbering: make(map[string]Numbering),
+		profiles:  make(map[string]Issuer),
 		counters:  make(map[counterKey]int),
 	}
+}
+
+func (r *Repository) GetTenantProfile(tenantID string) (Issuer, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.profiles[tenantID], nil
+}
+
+func (r *Repository) UpdateTenantProfile(tenantID string, profile Issuer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.profiles[tenantID] = profile
+	return nil
 }
 
 func (r *Repository) SetNumbering(tenantID string, numbering Numbering) {
