@@ -132,6 +132,121 @@ func TestIssueIncompleteProfileFailsWithoutConsumingNumber(t *testing.T) {
 	assert.Zero(t, counters, "a failed issue must not consume a number")
 }
 
+func TestUpdateWithoutSenderInheritsTenantProfile(t *testing.T) {
+	repo := NewRepository()
+	profile := profileFixture()
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, profile))
+	s := NewService(repo)
+
+	created := seedDraftInvoice(t, s)
+	require.False(t, created.SenderFromProfile)
+
+	replacement := created
+	replacement.Sender = Issuer{} // PUT that omits the sender inherits the profile
+
+	updated, err := s.Update(created.ID, replacement, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, profile, updated.Sender)
+	assert.True(t, updated.SenderFromProfile)
+}
+
+func TestPartialUpdateSenderStopsInheritingProfile(t *testing.T) {
+	repo := NewRepository()
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, profileFixture()))
+	s := NewService(repo)
+
+	invoice := draftInvoice()
+	invoice.Sender = Issuer{}
+	created, err := s.Create(invoice, testTenant)
+	require.NoError(t, err)
+	require.True(t, created.SenderFromProfile)
+
+	patched := Issuer{
+		Contact: Contact{Name: "Eigene Firma", Street: "Eigenweg 2", Zip: "10115", City: "Berlin", Country: "DE"},
+		VatID:   "DE999999999",
+		IBAN:    "DE89370400440532013000",
+	}
+	updated, err := s.PartialUpdate(created.ID, InvoicePatch{Sender: &patched}, testTenant)
+	require.NoError(t, err)
+	require.False(t, updated.SenderFromProfile)
+
+	changed := profileFixture()
+	changed.Name = "Neue Firma GmbH"
+	changed.IBAN = "GB33BUKB20201555555555"
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, changed))
+
+	fetched, err := s.GetByID(created.ID, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, "Eigene Firma", fetched.Sender.Name, "a patched sender must not fall back to the profile")
+
+	issued, err := s.Issue(created.ID, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, "Eigene Firma", issued.Sender.Name)
+	assert.Equal(t, "DE89370400440532013000", issued.Sender.IBAN)
+}
+
+func TestPartialUpdateRefreshesInheritedSender(t *testing.T) {
+	repo := NewRepository()
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, profileFixture()))
+	s := NewService(repo)
+
+	invoice := draftInvoice()
+	invoice.Sender = Issuer{}
+	created, err := s.Create(invoice, testTenant)
+	require.NoError(t, err)
+	require.Equal(t, "Profil GmbH", created.Sender.Name)
+
+	changed := profileFixture()
+	changed.Name = "Neue Firma GmbH"
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, changed))
+
+	notes := "Aktuell"
+	updated, err := s.PartialUpdate(created.ID, InvoicePatch{Notes: &notes}, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, "Neue Firma GmbH", updated.Sender.Name, "the PATCH response must reflect the current profile")
+}
+
+// profileChangingRepo changes the profile just before the update runs, which is
+// the window in which Issue used to capture a stale profile.
+type profileChangingRepo struct {
+	*Repository
+	beforeUpdate func()
+}
+
+func (r *profileChangingRepo) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
+	if r.beforeUpdate != nil {
+		r.beforeUpdate()
+		r.beforeUpdate = nil
+	}
+	return r.Repository.Update(id, fn, tenantID)
+}
+
+func TestIssueReadsProfileInsideTheUpdate(t *testing.T) {
+	repo := NewRepository()
+	require.NoError(t, repo.UpdateTenantProfile(testTenant, profileFixture()))
+	s := NewService(repo)
+
+	invoice := draftInvoice()
+	invoice.Sender = Issuer{}
+	created, err := s.Create(invoice, testTenant)
+	require.NoError(t, err)
+
+	changed := profileFixture()
+	changed.Name = "Neue Firma GmbH"
+	changed.IBAN = "GB33BUKB20201555555555"
+
+	raced := &profileChangingRepo{Repository: repo}
+	raced.beforeUpdate = func() {
+		require.NoError(t, repo.UpdateTenantProfile(testTenant, changed))
+	}
+	s.repo = raced
+
+	issued, err := s.Issue(created.ID, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, "Neue Firma GmbH", issued.Sender.Name)
+	assert.Equal(t, "GB33BUKB20201555555555", issued.Sender.IBAN)
+}
+
 func TestTenantProfileHandler(t *testing.T) {
 	body := map[string]any{
 		"name": "Profil GmbH", "street": "Profilweg 1", "zip": "70173",

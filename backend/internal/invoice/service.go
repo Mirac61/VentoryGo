@@ -290,16 +290,7 @@ func (s *Service) Delete(id string, tenantID string) error {
 }
 
 func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoice, error) {
-	var profile Issuer
-	if replacement.Sender.isEmpty() {
-		var err error
-		profile, err = s.repo.GetTenantProfile(tenantID)
-		if err != nil {
-			return Invoice{}, err
-		}
-	}
-
-	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -313,6 +304,10 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 		replacement.CreatedBy = invoice.CreatedBy
 		replacement.SenderFromProfile = replacement.Sender.isEmpty()
 		if replacement.SenderFromProfile {
+			profile, err := loadProfile()
+			if err != nil {
+				return Invoice{}, err
+			}
 			replacement.Sender = profile
 		}
 
@@ -341,7 +336,7 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 }
 
 func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) (Invoice, error) {
-	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader, _ ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -397,22 +392,26 @@ func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) 
 		invoice.LegalNotices = LegalNotices(invoice)
 		return invoice, nil
 	}
-	return s.repo.Update(id, mutate, tenantID)
-}
-
-func (s *Service) Issue(id string, tenantID string) (Invoice, error) {
-	// Loaded before the repository transaction: the in-memory repository holds
-	// its lock while the callback runs, so the callback must not call back in.
-	profile, err := s.repo.GetTenantProfile(tenantID)
+	updated, err := s.repo.Update(id, mutate, tenantID)
 	if err != nil {
 		return Invoice{}, err
 	}
+	if err := s.useProfile(&updated); err != nil {
+		return Invoice{}, err
+	}
+	return updated, nil
+}
 
-	return s.repo.Update(id, func(invoice Invoice, loadNumbering NumberingLoader) (Invoice, error) {
+func (s *Service) Issue(id string, tenantID string) (Invoice, error) {
+	return s.repo.Update(id, func(invoice Invoice, loadNumbering NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrInvalidTransition
 		}
 		if invoice.SenderFromProfile {
+			profile, err := loadProfile()
+			if err != nil {
+				return Invoice{}, err
+			}
 			invoice.Sender = profile
 		}
 		invoice.SenderFromProfile = false

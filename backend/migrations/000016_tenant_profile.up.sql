@@ -18,7 +18,9 @@ ALTER TABLE tenants
     ADD COLUMN sender_bank_name TEXT NOT NULL DEFAULT '';
 
 -- Die letzte Rechnung mit Absenderdaten ist die beste vorhandene Vorlage.
--- Leere Drafts sollen die Daten nicht ueberschreiben.
+-- Leere Drafts sollen die Daten nicht ueberschreiben; ausgestellte Rechnungen
+-- haben Vorrang vor Drafts, sonst gewinnt ein neuer halb ausgefuellter Entwurf
+-- gegen eine aeltere vollstaendige Rechnung.
 UPDATE tenants t
 SET sender_name = i.sender_name,
     sender_street = i.sender_street,
@@ -40,7 +42,7 @@ FROM (
         sender_iban, sender_bic, sender_bank_name
     FROM invoices
     WHERE sender_name <> '' OR sender_iban <> ''
-    ORDER BY tenant_id, created_at DESC
+    ORDER BY tenant_id, (status <> 'draft') DESC, created_at DESC
 ) i
 WHERE i.tenant_id = t.id;
 

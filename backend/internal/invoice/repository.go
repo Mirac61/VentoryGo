@@ -124,9 +124,13 @@ func (r *Repository) Delete(id string, tenantID string) error {
 // so Postgres can keep the tenants query out of plain updates.
 type NumberingLoader func() (Numbering, func(now time.Time) (int, error), error)
 
+// ProfileLoader reads the tenant profile inside the repository transaction, so
+// an invoice issued from an inherited sender uses the profile at issue time.
+type ProfileLoader func() (Issuer, error)
+
 // UpdateFunc mutates an invoice. It runs inside the repository transaction so
 // that read, modify and write happen atomically.
-type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader) (Invoice, error)
+type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader, loadProfile ProfileLoader) (Invoice, error)
 
 func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
 	r.mu.Lock()
@@ -147,7 +151,11 @@ func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice,
 		}, nil
 	}
 
-	updated, err := fn(cloneInvoice(existing), loadNumbering)
+	loadProfile := func() (Issuer, error) {
+		return r.profiles[existing.TenantID], nil
+	}
+
+	updated, err := fn(cloneInvoice(existing), loadNumbering, loadProfile)
 	if err != nil {
 		return Invoice{}, err
 	}

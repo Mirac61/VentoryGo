@@ -342,7 +342,15 @@ func (r *PostgresRepository) Update(id string, fn UpdateFunc, tenantID string) (
 		}, nil
 	}
 
-	updated, err := fn(existing, loadNumbering)
+	loadProfile := func() (Issuer, error) {
+		profile, err := scanTenantProfile(tx.QueryRow(ctx, `SELECT `+tenantProfileColumns+` FROM tenants WHERE id = $1`, existing.TenantID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Issuer{}, ErrNotFound
+		}
+		return profile, err
+	}
+
+	updated, err := fn(existing, loadNumbering, loadProfile)
 	if err != nil {
 		return Invoice{}, err
 	}

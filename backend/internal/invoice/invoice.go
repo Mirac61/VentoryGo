@@ -45,12 +45,12 @@ type Invoice struct {
 	Notes         string              `json:"notes"`
 	TenantID      string              `json:"-"`
 	CreatedBy     string              `json:"-"`
-	// SenderFromProfile marks a draft whose sender still follows the tenant
-	// profile. Issue copies the profile into the row and clears it.
 	SenderFromProfile bool `json:"-"`
 }
 
-// isEmpty reports whether the request carried no sender block at all.
+// isEmpty reports whether every sender field is zero, so callers fall back
+// to the tenant profile. It cannot distinguish an omitted sender from an
+// explicitly empty one.
 func (i Issuer) isEmpty() bool {
 	return i.Contact == (Contact{}) &&
 		i.VatID == "" && i.TaxNumber == "" && i.IBAN == "" && i.BIC == "" &&
