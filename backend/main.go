@@ -55,9 +55,20 @@ func main() {
 	sessionStore := auth.NewPostgresSessionStore(pool)
 	membershipStore := auth.NewPostgresMembershipStore(pool)
 	authService := auth.NewServiceWithSessionTTL(authRepo, sessionStore, sessionTTL, hasher)
-	authHandler := auth.NewHandler(authService, cookieSecure)
+	rateLimits, err := auth.RateLimitsFromEnv()
+	if err != nil {
+		log.Fatalf("failed to read rate limit config: %v", err)
+	}
+	if rateLimits == nil {
+		log.Print("WARNING: rate limiting is disabled (RATE_LIMIT_ENABLED=false)")
+	}
+	authHandler := auth.NewHandler(authService, cookieSecure, rateLimits)
 
 	r := newRouter(handler, authHandler, sessionStore, membershipStore, sessionTTL, cookieSecure)
+
+	if err := setTrustedProxies(r, os.Getenv("TRUSTED_PROXIES")); err != nil {
+		log.Fatalf("invalid TRUSTED_PROXIES: %v", err)
+	}
 
 	log.Print("server started")
 	if err := r.Run(":8080"); err != nil {
