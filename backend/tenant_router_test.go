@@ -105,7 +105,7 @@ func tenantRouterWithRoles(t *testing.T, roles map[string]auth.Role) *gin.Engine
 	hasher, err := auth.NewHasher(1)
 	require.NoError(t, err)
 	authService := auth.NewServiceWithSessionTTL(stubUserRepo{}, sessions, time.Hour, hasher)
-	authHandler := auth.NewHandler(authService, true)
+	authHandler := auth.NewHandler(authService, true, nil)
 
 	return newRouter(invoices, authHandler, sessions, memberships, time.Hour, true)
 }

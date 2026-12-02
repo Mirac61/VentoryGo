@@ -15,12 +15,14 @@ const defaultCookieSecure = true
 type Handler struct {
 	service      *Service
 	cookieSecure bool
+	limits       *RateLimits
 }
 
-func NewHandler(service *Service, cookieSecure bool) *Handler {
+func NewHandler(service *Service, cookieSecure bool, limits *RateLimits) *Handler {
 	return &Handler{
 		service:      service,
 		cookieSecure: cookieSecure,
+		limits:       limits,
 	}
 }
 
@@ -40,6 +42,14 @@ func CookieSecureFromEnv() (bool, error) {
 func setSessionCookie(c *gin.Context, token string, maxAge int, secure bool) {
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("session", token, maxAge, "/", "", secure, true)
+}
+
+// LimitIP belongs in front of every endpoint where credentials can be guessed.
+// IPv6 is counted per address, not per /64 prefix.
+func (h *Handler) LimitIP(c *gin.Context) {
+	if h.limits != nil && !h.limits.allow(c, "ip:"+c.ClientIP(), h.limits.IP) {
+		c.Abort()
+	}
 }
 
 func (h *Handler) Register(c *gin.Context) {
@@ -62,10 +72,22 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
+	var limitKey string
+	if h.limits != nil {
+		key, ok := h.limits.allowLogin(c, req.Email)
+		if !ok {
+			return
+		}
+		limitKey = key
+	}
+
 	_, token, err := h.service.Login(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
 		httperror.WriteError(c, err)
 		return
+	}
+	if h.limits != nil {
+		h.limits.reset(c.Request.Context(), limitKey)
 	}
 	setSessionCookie(c, token, int(h.service.sessionTTL.Seconds()), h.cookieSecure)
 	c.Status(http.StatusNoContent)

@@ -29,6 +29,7 @@ die naheliegende Alternative bewusst verworfen wurde.
 |---|---|---|
 | [0001](0001-authentifizierung.md) | Authentifizierung | Angenommen |
 | [0002](0002-pdf-bibliothek.md) | PDF-Bibliothek | Angenommen |
+| [0004](0004-login-rate-limiting.md) | Rate-Limiting am Login | Angenommen |
 
 
 

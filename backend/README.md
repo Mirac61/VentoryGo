@@ -67,6 +67,16 @@ Tests auf `DATABASE_URL` zurück und löschen in der Entwicklungs-Datenbank. Ist
 beiden gesetzt, schlagen die Postgres-Tests fehl, statt still zu skippen — vergessene
 Konfiguration soll nicht wie ein grüner Lauf aussehen.
 
+## Rate-Limiting
+
+Login und Registrierung sind begrenzt, siehe [ADR 0004](../docs/adr/0004-login-rate-limiting.md).
+Alle Werte lassen sich per Umgebungsvariable ändern, die Liste mit Defaults steht in
+[`.env.example`](.env.example). Ein ungültiger Wert bricht den Start ab.
+`RATE_LIMIT_ENABLED=false` schaltet die Limits ab, der Server warnt dann beim Start.
+
+Hinter einem Reverse-Proxy muss `TRUSTED_PROXIES` dessen Adresse enthalten, sonst teilen sich
+alle Nutzer ein IP-Limit.
+
 ## Passwort-Hashing begrenzen
 
 Argon2id belegt pro Hash 19 MiB. Ohne Grenze startet jeder gleichzeitige Request einen
@@ -168,6 +178,7 @@ Jede Fehlerantwort folgt einem einheitlichen Format:
 | 422 | `VALIDATION_FAILED` | Body verletzt Feldregeln, Details in `fields` |
 | 422 | `INVOICE_INVALID` | Pflichtfelder fürs Anlegen fehlen |
 | 422 | `INVOICE_INCOMPLETE` | Pflichtfelder fürs Ausstellen fehlen, Details in `fields` |
+| 429 | `RATE_LIMITED` | Zu viele Versuche, Wartezeit in Sekunden im Header `Retry-After` |
 | 500 | `INTERNAL` | Interner Fehler, Details nur im Log mit `requestId` |
 
 ## Geldbeträge: Cent als Integer

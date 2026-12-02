@@ -7,12 +7,14 @@
 export class ApiError extends Error {
     status: number
     fieldErrors?: Record<string, string>
+    retryAfterSeconds?: number
 
-    constructor(status: number, message: string, fieldErrors?: Record<string, string>) {
+    constructor(status: number, message: string, fieldErrors?: Record<string, string>, retryAfterSeconds?: number) {
         super(message)
         this.name = 'ApiError'
         this.status = status
         this.fieldErrors = fieldErrors
+        this.retryAfterSeconds = retryAfterSeconds
     }
 }
 
@@ -67,7 +69,8 @@ async function request(path: string, options: ApiOptions): Promise<Response> {
         }
 
         const message = extractFlatMessage(payload) ?? `Anfrage fehlgeschlagen (${response.status})`
-        throw new ApiError(response.status, message)
+        const retryAfter = Number(response.headers.get('Retry-After')) || undefined
+        throw new ApiError(response.status, message, undefined, retryAfter)
     }
 
     return response

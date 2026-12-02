@@ -26,7 +26,7 @@ func authRouter(t *testing.T, ttl time.Duration) (*gin.Engine, *fakeSessionStore
 	service := NewServiceWithSessionTTL(&fakeRepo{}, store, ttl, hasher)
 	_, err = service.Register(context.Background(), "max@example.com", "correct horse battery")
 	require.NoError(t, err)
-	h := NewHandler(service, true)
+	h := NewHandler(service, true, nil)
 
 	r := gin.New()
 	r.POST("/api/auth/login", h.Login)
@@ -309,7 +309,7 @@ func TestActiveTenantLandsInContext(t *testing.T) {
 func TestMeIsUnreachableWithoutMiddleware(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := &fakeSessionStore{}
-	h := NewHandler(NewService(&fakeRepo{}, store), true)
+	h := NewHandler(NewService(&fakeRepo{}, store), true, nil)
 
 	r := gin.New()
 	r.GET("/api/auth/me", h.Me)
