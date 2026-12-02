@@ -13,6 +13,7 @@ type counterKey struct {
 type Repository struct {
 	invoices  map[string]Invoice
 	numbering map[string]Numbering
+	profiles  map[string]Issuer
 	counters  map[counterKey]int
 	mu        sync.RWMutex
 	counterMu sync.Mutex
@@ -22,8 +23,24 @@ func NewRepository() *Repository {
 	return &Repository{
 		invoices:  make(map[string]Invoice),
 		numbering: make(map[string]Numbering),
+		profiles:  make(map[string]Issuer),
 		counters:  make(map[counterKey]int),
 	}
+}
+
+func (r *Repository) GetTenantProfile(tenantID string) (Issuer, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.profiles[tenantID], nil
+}
+
+func (r *Repository) UpdateTenantProfile(tenantID string, profile Issuer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.profiles[tenantID] = profile
+	return nil
 }
 
 func (r *Repository) SetNumbering(tenantID string, numbering Numbering) {
@@ -107,9 +124,13 @@ func (r *Repository) Delete(id string, tenantID string) error {
 // so Postgres can keep the tenants query out of plain updates.
 type NumberingLoader func() (Numbering, func(now time.Time) (int, error), error)
 
+// ProfileLoader reads the tenant profile inside the repository transaction, so
+// an invoice issued from an inherited sender uses the profile at issue time.
+type ProfileLoader func() (Issuer, error)
+
 // UpdateFunc mutates an invoice. It runs inside the repository transaction so
 // that read, modify and write happen atomically.
-type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader) (Invoice, error)
+type UpdateFunc func(existing Invoice, loadNumbering NumberingLoader, loadProfile ProfileLoader) (Invoice, error)
 
 func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice, error) {
 	r.mu.Lock()
@@ -130,7 +151,11 @@ func (r *Repository) Update(id string, fn UpdateFunc, tenantID string) (Invoice,
 		}, nil
 	}
 
-	updated, err := fn(cloneInvoice(existing), loadNumbering)
+	loadProfile := func() (Issuer, error) {
+		return r.profiles[existing.TenantID], nil
+	}
+
+	updated, err := fn(cloneInvoice(existing), loadNumbering, loadProfile)
 	if err != nil {
 		return Invoice{}, err
 	}
