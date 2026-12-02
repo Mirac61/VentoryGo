@@ -16,6 +16,8 @@ type invoiceRepository interface {
 	GetAll(tenantID string) ([]Invoice, error)
 	Delete(id string, tenantID string) error
 	Update(id string, fn UpdateFunc, tenantID string) (Invoice, error)
+	GetTenantProfile(tenantID string) (Issuer, error)
+	UpdateTenantProfile(tenantID string, profile Issuer) error
 }
 
 type Service struct {
@@ -26,6 +28,31 @@ type Service struct {
 
 func NewService(repo invoiceRepository) *Service {
 	return &Service{repo: repo, now: time.Now}
+}
+
+func (s *Service) GetTenantProfile(tenantID string) (Issuer, error) {
+	return s.repo.GetTenantProfile(tenantID)
+}
+
+func (s *Service) UpdateTenantProfile(tenantID string, profile Issuer) (Issuer, error) {
+	if err := s.repo.UpdateTenantProfile(tenantID, profile); err != nil {
+		return Issuer{}, err
+	}
+	return profile, nil
+}
+
+// useProfile replaces an inherited sender with the current tenant profile.
+// Drafts call it on every read so profile edits still reach them.
+func (s *Service) useProfile(invoice *Invoice) error {
+	if invoice.Status != StatusDraft || !invoice.SenderFromProfile {
+		return nil
+	}
+	profile, err := s.repo.GetTenantProfile(invoice.TenantID)
+	if err != nil {
+		return err
+	}
+	invoice.Sender = profile
+	return nil
 }
 
 func prepareItems(items []LineItem) error {
@@ -175,6 +202,14 @@ func (s *Service) Create(invoice Invoice, tenantID string) (Invoice, error) {
 	if invoice.Currency == "" {
 		invoice.Currency = "EUR"
 	}
+	if invoice.Sender.isEmpty() {
+		profile, err := s.repo.GetTenantProfile(tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		invoice.Sender = profile
+		invoice.SenderFromProfile = true
+	}
 
 	invoice.ID = uuid.NewString()
 	// Postgres TIMESTAMPTZ stores microsecond precision, so truncate here to
@@ -216,6 +251,9 @@ func (s *Service) GetByID(id string, tenantID string) (Invoice, error) {
 	if err != nil {
 		return Invoice{}, err
 	}
+	if err := s.useProfile(&invoice); err != nil {
+		return Invoice{}, err
+	}
 	if err := fillBreakdown(&invoice); err != nil {
 		return Invoice{}, err
 	}
@@ -229,6 +267,9 @@ func (s *Service) GetAll(tenantID string) ([]Invoice, error) {
 		return nil, err
 	}
 	for i := range invoices {
+		if err := s.useProfile(&invoices[i]); err != nil {
+			return nil, err
+		}
 		if err := fillBreakdown(&invoices[i]); err != nil {
 			return nil, err
 		}
@@ -249,7 +290,7 @@ func (s *Service) Delete(id string, tenantID string) error {
 }
 
 func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoice, error) {
-	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -261,6 +302,14 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 		replacement.IssuedAt = invoice.IssuedAt
 		replacement.TenantID = invoice.TenantID
 		replacement.CreatedBy = invoice.CreatedBy
+		replacement.SenderFromProfile = replacement.Sender.isEmpty()
+		if replacement.SenderFromProfile {
+			profile, err := loadProfile()
+			if err != nil {
+				return Invoice{}, err
+			}
+			replacement.Sender = profile
+		}
 
 		if replacement.Currency == "" {
 			replacement.Currency = invoice.Currency
@@ -287,7 +336,7 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 }
 
 func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) (Invoice, error) {
-	mutate := func(invoice Invoice, _ NumberingLoader) (Invoice, error) {
+	mutate := func(invoice Invoice, _ NumberingLoader, _ ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
@@ -323,6 +372,7 @@ func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) 
 			sender.Logo = invoice.Sender.Logo
 			sender.AccentColor = invoice.Sender.AccentColor
 			invoice.Sender = sender
+			invoice.SenderFromProfile = false
 		}
 
 		if err := validateInvoiceData(invoice.Items); err != nil {
@@ -342,14 +392,29 @@ func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) 
 		invoice.LegalNotices = LegalNotices(invoice)
 		return invoice, nil
 	}
-	return s.repo.Update(id, mutate, tenantID)
+	updated, err := s.repo.Update(id, mutate, tenantID)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if err := s.useProfile(&updated); err != nil {
+		return Invoice{}, err
+	}
+	return updated, nil
 }
 
 func (s *Service) Issue(id string, tenantID string) (Invoice, error) {
-	return s.repo.Update(id, func(invoice Invoice, loadNumbering NumberingLoader) (Invoice, error) {
+	return s.repo.Update(id, func(invoice Invoice, loadNumbering NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrInvalidTransition
 		}
+		if invoice.SenderFromProfile {
+			profile, err := loadProfile()
+			if err != nil {
+				return Invoice{}, err
+			}
+			invoice.Sender = profile
+		}
+		invoice.SenderFromProfile = false
 		if err := validateForIssue(invoice); err != nil {
 			return Invoice{}, err
 		}

@@ -166,7 +166,7 @@ func TestUpdate_IssuedNumberSurvivesTampering(t *testing.T) {
 	stored, err := repo.GetByID(issued.ID, testTenant)
 	require.NoError(t, err)
 	stored.Status = StatusDraft
-	_, err = repo.Update(stored.ID, func(Invoice, NumberingLoader) (Invoice, error) {
+	_, err = repo.Update(stored.ID, func(Invoice, NumberingLoader, ProfileLoader) (Invoice, error) {
 		return stored, nil
 	}, testTenant)
 	require.NoError(t, err)

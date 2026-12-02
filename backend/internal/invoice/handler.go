@@ -221,3 +221,35 @@ func (h *Handler) Issue(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, issued)
 }
+
+func (h *Handler) GetTenantProfile(c *gin.Context) {
+	tenantID, err := tenantFromContext(c)
+	if err != nil {
+		httperror.WriteError(c, err)
+		return
+	}
+	profile, err := h.service.GetTenantProfile(tenantID)
+	if err != nil {
+		httperror.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, profile)
+}
+
+func (h *Handler) UpdateTenantProfile(c *gin.Context) {
+	tenantID, err := tenantFromContext(c)
+	if err != nil {
+		httperror.WriteError(c, err)
+		return
+	}
+	var profile Issuer
+	if !httperror.Bind(c, &profile) {
+		return
+	}
+	updated, err := h.service.UpdateTenantProfile(tenantID, profile)
+	if err != nil {
+		httperror.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}

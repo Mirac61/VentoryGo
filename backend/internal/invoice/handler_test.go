@@ -38,6 +38,8 @@ func setupRouter() (*gin.Engine, *Service) {
 	r.DELETE("/api/invoices/:id", handler.Delete)
 	r.PUT("/api/invoices/:id", handler.Update)
 	r.PATCH("/api/invoices/:id", handler.PartialUpdate)
+	r.GET("/api/tenant", handler.GetTenantProfile)
+	r.PUT("/api/tenant", handler.UpdateTenantProfile)
 	return r, service
 }
 

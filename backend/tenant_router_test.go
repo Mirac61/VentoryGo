@@ -53,6 +53,7 @@ func (tenantSessionStore) DeleteExpiredByUser(context.Context, uuid.UUID) error 
 
 type tenantMembershipStore struct {
 	tenants map[uuid.UUID]string
+	roles   map[uuid.UUID]auth.Role
 }
 
 func (s tenantMembershipStore) ActiveTenant(_ context.Context, userID uuid.UUID) (string, auth.Role, error) {
@@ -60,7 +61,11 @@ func (s tenantMembershipStore) ActiveTenant(_ context.Context, userID uuid.UUID)
 	if !ok {
 		return "", "", auth.ErrNoTenant
 	}
-	return tenantID, auth.RoleOwner, nil
+	role := s.roles[userID]
+	if role == "" {
+		role = auth.RoleOwner
+	}
+	return tenantID, role, nil
 }
 
 const (
@@ -70,6 +75,14 @@ const (
 
 func tenantRouter(t *testing.T) *gin.Engine {
 	t.Helper()
+
+	return tenantRouterWithRoles(t, nil)
+}
+
+// tenantRouterWithRoles lets a test give individual users the member role.
+// Every user still belongs to their own tenant.
+func tenantRouterWithRoles(t *testing.T, roles map[string]auth.Role) *gin.Engine {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	userA, userB := uuid.New(), uuid.New()
@@ -77,10 +90,16 @@ func tenantRouter(t *testing.T) *gin.Engine {
 		tokenKey(tokenA): userA,
 		tokenKey(tokenB): userB,
 	}}
-	memberships := tenantMembershipStore{tenants: map[uuid.UUID]string{
-		userA: uuid.NewString(),
-		userB: uuid.NewString(),
-	}}
+	memberships := tenantMembershipStore{
+		tenants: map[uuid.UUID]string{
+			userA: uuid.NewString(),
+			userB: uuid.NewString(),
+		},
+		roles: make(map[uuid.UUID]auth.Role),
+	}
+	for token, role := range roles {
+		memberships.roles[sessions.users[tokenKey(token)]] = role
+	}
 	invoices := invoice.NewHandler(invoice.NewService(invoice.NewRepository()),
 		func(inv invoice.Invoice) ([]byte, error) { return pdf.Generate(inv, pdf.Default) })
 	hasher, err := auth.NewHasher(1)
@@ -191,6 +210,41 @@ func TestListContainsOnlyOwnInvoices(t *testing.T) {
 
 	assert.Equal(t, []string{idA}, ids(tokenA))
 	assert.Equal(t, []string{idB}, ids(tokenB))
+}
+
+const tenantProfileBody = `{
+	"name": "Firma A", "street": "Hauptstr. 1", "zip": "70173", "city": "Stuttgart",
+	"country": "DE", "vatId": "DE123456789", "iban": "DE89370400440532013000"
+}`
+
+func TestTenantProfileIsScopedToOwnTenant(t *testing.T) {
+	r := tenantRouter(t)
+
+	rec := asUser(r, tokenA, http.MethodPut, "/api/tenant", tenantProfileBody)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	read := func(token string) invoice.Issuer {
+		t.Helper()
+		rec := asUser(r, token, http.MethodGet, "/api/tenant", "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var profile invoice.Issuer
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &profile))
+		return profile
+	}
+
+	assert.Equal(t, "Firma A", read(tokenA).Name)
+	assert.Empty(t, read(tokenB).Name, "das Profil eines fremden Mandanten darf nicht sichtbar sein")
+}
+
+func TestTenantProfileUpdateRequiresOwner(t *testing.T) {
+	r := tenantRouterWithRoles(t, map[string]auth.Role{tokenB: auth.RoleMember})
+
+	assert.Equal(t, http.StatusForbidden,
+		asUser(r, tokenB, http.MethodPut, "/api/tenant", tenantProfileBody).Code)
+	assert.Equal(t, http.StatusOK,
+		asUser(r, tokenA, http.MethodPut, "/api/tenant", tenantProfileBody).Code)
+	assert.Equal(t, http.StatusOK,
+		asUser(r, tokenB, http.MethodGet, "/api/tenant", "").Code, "members may read the profile")
 }
 
 // tenant_id darf nicht per Request setzbar sein: das Feld traegt json:"-", ein

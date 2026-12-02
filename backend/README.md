@@ -139,6 +139,16 @@ Alle Endpunkte unter `/api/invoices`:
 | DELETE | `/:id` | Löschen (nur Drafts) |
 | POST | `/:id/issue` | Rechnungsnummer vergeben, Status → `issued`, danach eingefroren |
 
+Firmenprofil des aktiven Mandanten:
+
+| Methode | Pfad | Beschreibung |
+|---|---|---|
+| GET | `/api/tenant` | Profil lesen, jedes Mitglied |
+| PUT | `/api/tenant` | Profil ändern, nur owner; IBAN und E-Mail werden wie am Absender validiert |
+
+Ein Draft ohne `sender` übernimmt das Profil und folgt Profiländerungen bis zum
+Ausstellen. `POST /:id/issue` friert den Absender in der Rechnung ein.
+
 ## Fehlerformat
 
 Jede Fehlerantwort folgt einem einheitlichen Format:
