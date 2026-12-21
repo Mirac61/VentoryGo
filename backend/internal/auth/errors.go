@@ -38,6 +38,11 @@ var (
 		Code:    "FORBIDDEN",
 		Message: "forbidden",
 	}
+	ErrRateLimited = &httperror.Error{
+		Status:  http.StatusTooManyRequests,
+		Code:    "RATE_LIMITED",
+		Message: "too many requests, please try again later",
+	}
 )
 
 // ErrMismatchedPassword and ErrInvalidHash stay plain errors: they are

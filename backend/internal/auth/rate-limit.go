@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -16,12 +15,6 @@ import (
 	"github.com/Mirac61/VentoryGo/backend/internal/httperror"
 	"github.com/gin-gonic/gin"
 )
-
-var ErrRateLimited = &httperror.Error{
-	Status:  http.StatusTooManyRequests,
-	Code:    "RATE_LIMITED",
-	Message: "too many requests, please try again later",
-}
 
 // A Rule without Pauses is a fixed window: Attempts per Window.
 // With Pauses it allows Attempts first, then NextAttempts per stage. Each stage
