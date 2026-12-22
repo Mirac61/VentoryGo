@@ -589,3 +589,21 @@ func TestRateLimitsFromEnvRejectsInvalidValues(t *testing.T) {
 		})
 	}
 }
+
+func TestLoginLimitIgnoresAddressSpelling(t *testing.T) {
+	r := limitedRouter(t, testLimits(loose, window(1), loose))
+	require.NoError(t, r.SetTrustedProxies([]string{"10.0.0.1"}))
+	from := func(client string) int {
+		req := httptest.NewRequest(http.MethodPost, "/login",
+			strings.NewReader(fmt.Sprintf(`{"email":%q,"password":"wrong"}`, limitEmail)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", client)
+		req.RemoteAddr = "10.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	require.Equal(t, http.StatusUnauthorized, from("2001:db8::1"))
+	assert.Equal(t, http.StatusTooManyRequests, from("2001:0DB8:0:0:0:0:0:1"))
+}

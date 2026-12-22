@@ -47,7 +47,7 @@ func setSessionCookie(c *gin.Context, token string, maxAge int, secure bool) {
 // LimitIP belongs in front of every endpoint where credentials can be guessed.
 // IPv6 is counted per address, not per /64 prefix.
 func (h *Handler) LimitIP(c *gin.Context) {
-	if h.limits != nil && !h.limits.allow(c, "ip:"+c.ClientIP(), h.limits.IP) {
+	if h.limits != nil && !h.limits.allow(c, "ip:"+clientKey(c), h.limits.IP) {
 		c.Abort()
 	}
 }
