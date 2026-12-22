@@ -8,6 +8,7 @@ React 19 + TypeScript + Vite + Tailwind CSS v4 single-page client for the [Backe
 npm ci
 npm run dev       # Vite dev server on :5173 (proxies /api -> localhost:8080)
 npm run lint      # Oxlint
+npm test          # Vitest (jsdom), fetch is faked, no backend needed
 npm run build     # TypeScript check (tsc -b) + production bundle in dist/
 npm run preview   # Serve production build locally
 ```
