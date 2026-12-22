@@ -28,8 +28,6 @@ type Rule struct {
 }
 
 type RateLimitStore interface {
-	// Take must check and count atomically. 0 means allowed, otherwise it is the
-	// time to wait. Rejected attempts are not counted.
 	Take(ctx context.Context, key string, rule Rule) (time.Duration, error)
 	Reset(ctx context.Context, key string) error
 }
@@ -59,7 +57,7 @@ func (s *MemoryRateLimitStore) Take(_ context.Context, key string, rule Rule) (t
 	defer s.mu.Unlock()
 
 	now := s.now()
-	s.gc(now)
+	s.garbageCollection(now)
 
 	e := s.entries[key]
 	if e == nil || !now.Before(e.expiresAt) {
@@ -99,7 +97,7 @@ func (s *MemoryRateLimitStore) Reset(_ context.Context, key string) error {
 	return nil
 }
 
-func (s *MemoryRateLimitStore) gc(now time.Time) {
+func (s *MemoryRateLimitStore) garbageCollection(now time.Time) {
 	if now.Sub(s.lastGC) < time.Minute {
 		return
 	}
