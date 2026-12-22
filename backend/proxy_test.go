@@ -85,3 +85,16 @@ func TestAuthRoutesAreRateLimited(t *testing.T) {
 		})
 	}
 }
+
+func TestSpellingsOfOneAddressShareALimit(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"2001:db8::1", "2001:0DB8:0:0:0:0:0:1"},
+		{"203.0.113.9", "::ffff:203.0.113.9"},
+	} {
+		r := ipLimitedRouter(t)
+		require.NoError(t, setTrustedProxies(r, "10.0.0.1"))
+
+		require.Equal(t, http.StatusBadRequest, statusFor(r, "10.0.0.1", pair[0]))
+		assert.Equal(t, http.StatusTooManyRequests, statusFor(r, "10.0.0.1", pair[1]), pair[1])
+	}
+}

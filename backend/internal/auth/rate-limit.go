@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"os"
 	"slices"
 	"strconv"
@@ -133,11 +134,16 @@ func (l *RateLimits) allow(c *gin.Context, key string, rule Rule) bool {
 	return true
 }
 
+// Gin returns the forwarded header as written; one address must give one key.
+func clientKey(c *gin.Context) string {
+	return net.ParseIP(c.ClientIP()).String()
+}
+
 // Keep this order: otherwise a blocked IP uses up the email limit and locks the
 // account for everyone.
 func (l *RateLimits) allowLogin(c *gin.Context, email string) (emailIPKey string, ok bool) {
 	email = normalizeEmail(email)
-	emailIPKey = "login:" + c.ClientIP() + "|" + email
+	emailIPKey = "login:" + clientKey(c) + "|" + email
 	return emailIPKey, l.allow(c, emailIPKey, l.EmailIP) && l.allow(c, "email:"+email, l.Email)
 }
 

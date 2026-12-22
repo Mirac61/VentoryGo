@@ -81,6 +81,7 @@ Die Zeit ist in den Tests eine Fake-Uhr, kein Test wartet wirklich.
 | `TestForwardedForIsIgnoredByDefault` | `X-Forwarded-For` wird standardmäßig ignoriert |
 | `TestForwardedForCountsOnlyFromTrustedProxy` | Nur ein vertrauter Proxy setzt die Client-IP |
 | `TestForgedForwardedForEntryIsIgnoredBehindTrustedProxy` | Gefälschte Einträge davor zählen nicht |
+| `TestSpellingsOfOneAddressShareALimit` | Schreibweisen derselben Adresse teilen sich ein Limit |
 | `TestInvalidTrustedProxyIsRejected` | Ungültiges `TRUSTED_PROXIES` wird abgelehnt |
 | `TestAuthRoutesAreRateLimited` | Login und Register sind im echten Router verdrahtet |
 
