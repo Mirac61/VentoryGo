@@ -81,6 +81,8 @@ esac
 # `. backend/.env` würde den Inhalt als Bash ausführen, siehe dev.sh.
 [ -n "${DATABASE_URL:-}" ] || fail "DATABASE_URL fehlt. Vorher: set -a; . backend/.env; set +a"
 export COOKIE_SECURE=false
+# Otherwise the run would only measure 429s after a few requests.
+export RATE_LIMIT_ENABLED=false
 export GIN_MODE=release
 
 log "baue Server und Lastgenerator"

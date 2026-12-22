@@ -179,7 +179,7 @@ func postJSON(body string) (*gin.Context, *httptest.ResponseRecorder) {
 }
 
 func TestRegisterRejectsInvalidFieldsWith422(t *testing.T) {
-	h := NewHandler(nil, true)
+	h := NewHandler(nil, true, nil)
 
 	c, rec := postJSON(`{"email":"keine-mail","password":"kurz"}`)
 	h.Register(c)
@@ -198,7 +198,7 @@ func TestRegisterRejectsInvalidFieldsWith422(t *testing.T) {
 }
 
 func TestRegisterRejectsBrokenJSONWith400(t *testing.T) {
-	h := NewHandler(nil, true)
+	h := NewHandler(nil, true, nil)
 
 	c, rec := postJSON(`{"email":`)
 	h.Register(c)
@@ -208,7 +208,7 @@ func TestRegisterRejectsBrokenJSONWith400(t *testing.T) {
 
 func TestRegisterCreatesUserAndOmitsPasswordHash(t *testing.T) {
 	repo := &fakeRepo{}
-	h := NewHandler(NewService(repo, &fakeSessionStore{}), true)
+	h := NewHandler(NewService(repo, &fakeSessionStore{}), true, nil)
 
 	c, rec := postJSON(`{"email":"max@example.com","password":"correct horse battery"}`)
 	h.Register(c)
@@ -230,7 +230,7 @@ func TestRegisterCreatesUserAndOmitsPasswordHash(t *testing.T) {
 }
 
 func TestRegisterMapsEmailTakenTo409(t *testing.T) {
-	h := NewHandler(NewService(&fakeRepo{err: ErrEmailTaken}, &fakeSessionStore{}), true)
+	h := NewHandler(NewService(&fakeRepo{err: ErrEmailTaken}, &fakeSessionStore{}), true, nil)
 
 	c, rec := postJSON(`{"email":"max@example.com","password":"correct horse battery"}`)
 	h.Register(c)
@@ -241,7 +241,7 @@ func TestRegisterMapsEmailTakenTo409(t *testing.T) {
 
 func TestLoginSetsSessionCookieAndKeepsTokenOutOfBody(t *testing.T) {
 	service, store := serviceWithUser(t, "max@example.com", "correct horse battery")
-	h := NewHandler(service, true)
+	h := NewHandler(service, true, nil)
 
 	rec := serveLogin(h, `{"email":"max@example.com","password":"correct horse battery"}`)
 
@@ -265,7 +265,7 @@ func TestLoginCookieSecureFollowsConfig(t *testing.T) {
 	for _, secure := range []bool{true, false} {
 		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
 			service, _ := serviceWithUser(t, "max@example.com", "correct horse battery")
-			h := NewHandler(service, secure)
+			h := NewHandler(service, secure, nil)
 
 			rec := serveLogin(h, `{"email":"max@example.com","password":"correct horse battery"}`)
 
@@ -314,7 +314,7 @@ func TestLoginMapsBadCredentialsTo401WithoutLeakingWhy(t *testing.T) {
 		{"unbekannte Mail", `{"email":"nobody@example.com","password":"correct horse battery"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := serveLogin(NewHandler(service, true), tc.body)
+			rec := serveLogin(NewHandler(service, true, nil), tc.body)
 
 			require.Equal(t, http.StatusUnauthorized, rec.Code)
 			assert.NotEqual(t, http.StatusNotFound, rec.Code)
@@ -333,7 +333,7 @@ func TestLoginMapsStoreFailureTo500(t *testing.T) {
 	_, err := service.Register(context.Background(), "max@example.com", "correct horse battery")
 	require.NoError(t, err)
 
-	rec := serveLogin(NewHandler(service, true), `{"email":"max@example.com","password":"correct horse battery"}`)
+	rec := serveLogin(NewHandler(service, true, nil), `{"email":"max@example.com","password":"correct horse battery"}`)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "datenbank weg", "interne Fehler gehoeren ins Log, nicht in die Antwort")
@@ -350,7 +350,7 @@ func TestLoginRejectsInvalidBody(t *testing.T) {
 		{"Passwort fehlt", `{"email":"max@example.com"}`, http.StatusUnprocessableEntity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := serveLogin(NewHandler(nil, true), tc.body)
+			rec := serveLogin(NewHandler(nil, true, nil), tc.body)
 
 			assert.Equal(t, tc.want, rec.Code)
 		})
@@ -360,7 +360,7 @@ func TestLoginRejectsInvalidBody(t *testing.T) {
 func TestLoginDoesNotEnforcePasswordPolicy(t *testing.T) {
 	service, _ := serviceWithUser(t, "max@example.com", "correct horse battery")
 
-	rec := serveLogin(NewHandler(service, true), `{"email":"max@example.com","password":"kurz"}`)
+	rec := serveLogin(NewHandler(service, true, nil), `{"email":"max@example.com","password":"kurz"}`)
 
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
@@ -375,7 +375,7 @@ func TestRegisterPasswordLengthBoundary(t *testing.T) {
 		{"zwoelf Zeichen", strings.Repeat("a", 12), http.StatusCreated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(NewService(&fakeRepo{}, &fakeSessionStore{}), true)
+			h := NewHandler(NewService(&fakeRepo{}, &fakeSessionStore{}), true, nil)
 
 			c, rec := postJSON(fmt.Sprintf(`{"email":"max@example.com","password":%q}`, tc.password))
 			h.Register(c)

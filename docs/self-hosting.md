@@ -37,6 +37,8 @@ Set a strong password in `.env` (`POSTGRES_PASSWORD`) and put the percent-encode
 | `backend/.env` | `DATABASE_URL` | `postgres://...` | Used by the `migrate` job (`@` → `%40`, `'` → `%27`) |
 | `backend/.env` | `COOKIE_SECURE` | `true` (default) | Requires HTTPS; browsers drop the cookie over plain HTTP |
 | `backend/.env` | `AUTH_HASH_CONCURRENCY` | Optional (e.g. `2`) | Lower on small-RAM VPS hosts (19 MiB per parallel Argon2id hash) |
+| `backend/.env` | `TRUSTED_PROXIES` | Address of your reverse proxy | Required behind a proxy, see [Client IPs](#client-ips-and-rate-limiting) |
+| `backend/.env` | `RATE_LIMIT_ENABLED` | Unset (enabled) | Login/registration limits; tuning variables are listed in `backend/.env.example` |
 
 ## 2. Bind Ports to Loopback, Build & Start
 
@@ -91,6 +93,25 @@ invoices.example.com {
     }
 }
 ```
+
+### Client IPs and Rate Limiting
+
+Login and registration are rate limited per client IP ([ADR 0004](adr/0004-login-rate-limiting.md)). By default the backend trusts **no** proxy and ignores `X-Forwarded-For`, so behind Caddy every request appears to come from the proxy and **all users share one limit**.
+
+Set `TRUSTED_PROXIES` (IPs or CIDR ranges, comma separated) to the address the backend sees for your proxy. An invalid value stops the backend at startup.
+
+With the Compose setup above (Caddy on the host, backend in Docker) this is normally the gateway of the Compose network:
+
+```bash
+docker network inspect ventorygo_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+Put the printed address into `backend/.env` (`TRUSTED_PROXIES=<gateway>`) and apply it with `docker compose --profile docker up -d`. If the backend runs directly on the host next to the proxy, use `TRUSTED_PROXIES=127.0.0.1,::1`.
+
+Verify with `docker compose --profile docker logs backend`: request log lines must show the real client IP, not the gateway. Check again after recreating the Docker network, because the gateway address can change.
+
+> [!WARNING]
+> Trust only your own proxy and keep port `8080` bound to loopback (Step 2). Anyone who can reach the backend from a trusted address can forge `X-Forwarded-For` and bypass the IP limits.
 
 ## 4. Backups, Restore & Upgrades
 
