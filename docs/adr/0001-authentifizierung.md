@@ -227,8 +227,8 @@ bleibt, stellt sich die Frage nicht.
 **Rate-Limiting am Login.** Argon2id verteuert Angriffe auf eine *gestohlene Datenbank*.
 Gegen jemanden, der einfach tausende Passwörter gegen den laufenden Login-Endpoint schickt,
 hilft es nicht — im Gegenteil, jeder Versuch kostet den Server 40 ms Rechenzeit, was den
-Endpoint auch zum Hebel für eine Überlastung macht. Braucht eine eigene Maßnahme (Sperre
-pro Konto und pro IP mit ansteigender Wartezeit) und ein eigenes Ticket.
+Endpoint auch zum Hebel für eine Überlastung macht. Inzwischen entschieden in
+[ADR 0004](0004-login-rate-limiting.md): dort stehen die Limits und die wachsenden Pausen.
 
 **OAuth-Anbieter.** Ob GitHub-, Google- oder Microsoft-Login dazukommt, ist eine
 Produktentscheidung und wird hier nicht vorweggenommen. Die Entscheidung für
