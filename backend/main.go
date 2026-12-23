@@ -42,7 +42,9 @@ func main() {
 	handler := invoice.NewHandler(service, func(inv invoice.Invoice) ([]byte, error) {
 		return pdf.Generate(inv, pdf.Default)
 	})
-	customerHandler := customer.NewHandler(customer.NewService(customer.NewPostgresRepository(pool)))
+	customerService := customer.NewService(customer.NewPostgresRepository(pool))
+	service.UseCustomers(customerService)
+	customerHandler := customer.NewHandler(customerService)
 	hashConcurrency, err := auth.HashConcurrencyFromEnv()
 	if err != nil {
 		log.Fatalf("invalid hash concurrency: %v", err)

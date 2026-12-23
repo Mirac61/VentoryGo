@@ -1,6 +1,7 @@
 package customer
 
 import (
+	"github.com/Mirac61/VentoryGo/backend/internal/invoice"
 	"github.com/google/uuid"
 	"strings"
 	"time"
@@ -26,6 +27,12 @@ func (s *Service) Create(c Customer) (Customer, error) {
 
 func (s *Service) GetByID(id, tenantID string) (Customer, error) {
 	return s.repo.GetByID(id, tenantID)
+}
+
+// Contact implements invoice.CustomerLookup.
+func (s *Service) Contact(id, tenantID string) (invoice.Contact, error) {
+	c, err := s.repo.GetByID(id, tenantID)
+	return c.Contact, err
 }
 
 func (s *Service) Update(c Customer) (Customer, error) {

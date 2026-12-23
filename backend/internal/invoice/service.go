@@ -1,6 +1,7 @@
 package invoice
 
 import (
+	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -20,14 +21,24 @@ type invoiceRepository interface {
 	UpdateTenantProfile(tenantID string, profile Issuer) error
 }
 
+// CustomerLookup lives here because the customer package imports this one.
+type CustomerLookup interface {
+	Contact(id, tenantID string) (Contact, error)
+}
+
 type Service struct {
-	repo invoiceRepository
+	repo      invoiceRepository
+	customers CustomerLookup
 
 	now func() time.Time
 }
 
 func NewService(repo invoiceRepository) *Service {
 	return &Service{repo: repo, now: time.Now}
+}
+
+func (s *Service) UseCustomers(customers CustomerLookup) {
+	s.customers = customers
 }
 
 func (s *Service) GetTenantProfile(tenantID string) (Issuer, error) {
@@ -202,6 +213,17 @@ func (s *Service) Create(invoice Invoice, tenantID string) (Invoice, error) {
 	if invoice.Currency == "" {
 		invoice.Currency = "EUR"
 	}
+	if invoice.CustomerID != "" {
+		if s.customers == nil {
+			return Invoice{}, errors.New("customer lookup not configured")
+		}
+		recipient, err := s.customers.Contact(invoice.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		invoice.Recipient = recipient
+		invoice.CustomerID = ""
+	}
 	if invoice.Sender.isEmpty() {
 		profile, err := s.repo.GetTenantProfile(tenantID)
 		if err != nil {
@@ -296,6 +318,7 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 		}
 
 		replacement.ID = invoice.ID
+		replacement.CustomerID = ""
 		replacement.InvoiceNumber = invoice.InvoiceNumber
 		replacement.Status = invoice.Status
 		replacement.CreatedAt = invoice.CreatedAt
