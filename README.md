@@ -67,7 +67,7 @@ Quick local checks (no database required):
 
 ```bash
 (cd backend  && test -z "$(gofmt -l .)" && go vet ./... && go test -short -race ./...)
-(cd frontend && npm run lint && npm run build)
+(cd frontend && npm run lint && npm test && npm run build)
 ```
 
 CI (`.github/workflows/ci.yml`) runs the full `go test -race ./...` suite (without `-short`) against PostgreSQL 16; see [`CONTRIBUTING.md`](CONTRIBUTING.md#tests) to configure `TEST_DATABASE_URL` for local database tests.
