@@ -107,7 +107,7 @@ Vor dem Push:
 
 ```bash
 cd backend  && gofmt -l . && go vet ./...
-cd frontend && npm run lint && npm run build
+cd frontend && npm run lint && npm test && npm run build
 ```
 
 `npm run build` macht den Typecheck mit — ein grüner Lint allein reicht nicht.

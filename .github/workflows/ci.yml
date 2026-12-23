@@ -90,6 +90,9 @@ jobs:
       - name: Lint (oxlint)
         run: npm run lint
 
+      - name: Tests (vitest)
+        run: npm test
+
       - name: Typecheck and build
         run: npm run build
 

@@ -1,10 +1,13 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
 // https://vite.dev/config/
 export default defineConfig({
     plugins: [react()],
+    test: {
+        environment: 'jsdom',
+    },
     server: {
         // dev-proxy/proxy.js leitet fest auf 5173. Ohne strictPort würde Vite bei
         // belegtem Port stillschweigend auf 5174 ausweichen und der Proxy liefe
