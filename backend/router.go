@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Mirac61/VentoryGo/backend/internal/auth"
+	"github.com/Mirac61/VentoryGo/backend/internal/customer"
 	"github.com/Mirac61/VentoryGo/backend/internal/httperror"
 	"github.com/Mirac61/VentoryGo/backend/internal/invoice"
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,7 @@ func setTrustedProxies(r *gin.Engine, value string) error {
 
 func newRouter(
 	invoices *invoice.Handler,
+	customers *customer.Handler,
 	authHandler *auth.Handler,
 	sessions auth.SessionStore,
 	memberships auth.MembershipStore,
@@ -45,6 +47,13 @@ func newRouter(
 	grp.DELETE("/:id", invoices.Delete)
 	grp.PUT("/:id", invoices.Update)
 	grp.PATCH("/:id", invoices.PartialUpdate)
+
+	cust := r.Group("/api/customers", auth.RequireAuth(sessions, memberships, sessionTTL, cookieSecure))
+	cust.GET("", customers.List)
+	cust.GET("/:id", customers.GetByID)
+	cust.POST("", customers.Create)
+	cust.PUT("/:id", customers.Update)
+	cust.DELETE("/:id", customers.Delete)
 
 	tenant := r.Group("/api/tenant", auth.RequireAuth(sessions, memberships, sessionTTL, cookieSecure))
 	tenant.GET("", invoices.GetTenantProfile)

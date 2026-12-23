@@ -21,7 +21,7 @@ func ipLimitedRouter(t *testing.T) *gin.Engine {
 	handler := auth.NewHandler(nil, true, &auth.RateLimits{
 		Store: auth.NewMemoryRateLimitStore(), IP: rule, EmailIP: rule, Email: rule,
 	})
-	return newRouter(nil, handler, stubSessionStore{}, stubMembershipStore{}, time.Hour, true)
+	return newRouter(nil, nil, handler, stubSessionStore{}, stubMembershipStore{}, time.Hour, true)
 }
 
 // Broken JSON: 400 means let through, 429 blocked.

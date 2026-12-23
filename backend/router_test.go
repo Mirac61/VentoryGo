@@ -67,7 +67,7 @@ func testRouter(t *testing.T) *gin.Engine {
 	authService := auth.NewServiceWithSessionTTL(stubUserRepo{}, sessions, time.Hour, hasher)
 	authHandler := auth.NewHandler(authService, true, nil)
 
-	return newRouter(invoices, authHandler, sessions, stubMembershipStore{}, time.Hour, true)
+	return newRouter(invoices, nil, authHandler, sessions, stubMembershipStore{}, time.Hour, true)
 }
 
 func do(r *gin.Engine, method, path, body string) *httptest.ResponseRecorder {

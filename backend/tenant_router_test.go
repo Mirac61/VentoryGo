@@ -107,7 +107,7 @@ func tenantRouterWithRoles(t *testing.T, roles map[string]auth.Role) *gin.Engine
 	authService := auth.NewServiceWithSessionTTL(stubUserRepo{}, sessions, time.Hour, hasher)
 	authHandler := auth.NewHandler(authService, true, nil)
 
-	return newRouter(invoices, authHandler, sessions, memberships, time.Hour, true)
+	return newRouter(invoices, nil, authHandler, sessions, memberships, time.Hour, true)
 }
 
 func asUser(r *gin.Engine, token, method, path, body string) *httptest.ResponseRecorder {

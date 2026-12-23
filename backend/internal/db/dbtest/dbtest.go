@@ -28,7 +28,7 @@ func SeedUser(t *testing.T, pool *pgxpool.Pool) string {
 }
 
 // SeedTenant inserts a user, a tenant and the user's membership with the given
-// role. Cleanup removes the tenant's invoices and counters first.
+// role. Cleanup removes the tenant's invoices, counters and customers first.
 func SeedTenant(t *testing.T, pool *pgxpool.Pool, role string) (tenantID, userID string) {
 	t.Helper()
 
@@ -50,6 +50,7 @@ func SeedTenant(t *testing.T, pool *pgxpool.Pool, role string) (tenantID, userID
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM invoices WHERE tenant_id = $1`, tenantID)
 		_, _ = pool.Exec(context.Background(), `DELETE FROM invoice_counters WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM customers WHERE tenant_id = $1`, tenantID)
 		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenantID)
 	})
 	return tenantID, userID
