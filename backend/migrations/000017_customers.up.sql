@@ -13,7 +13,7 @@ CREATE TABLE customers (
     phone TEXT NOT NULL DEFAULT '',
     tax_id TEXT NOT NULL DEFAULT '',
     vat_id TEXT NOT NULL DEFAULT '',
-    payment_term_days INTEGER NOT NULL
+    payment_term_days INTEGER
         CONSTRAINT customers_payment_term_not_negative CHECK (payment_term_days >= 0),
     created_at TIMESTAMPTZ NOT NULL
 );

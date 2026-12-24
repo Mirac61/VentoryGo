@@ -33,8 +33,9 @@ func setup(t *testing.T) (*PostgresRepository, Customer) {
 	repo := NewPostgresRepository(pool)
 	c, err := repo.Create(Customer{
 		ID: uuid.NewString(), TenantID: tenant, CreatedBy: user,
-		Contact:   invoice.Contact{Name: "100% Bau_GmbH", City: "Berlin"},
-		CreatedAt: time.Now().Truncate(time.Microsecond),
+		Contact:         invoice.Contact{Name: "100% Bau_GmbH", City: "Berlin"},
+		PaymentTermDays: new(30),
+		CreatedAt:       time.Now().Truncate(time.Microsecond),
 	})
 	require.NoError(t, err)
 	return repo, c
@@ -48,6 +49,7 @@ func TestCreateAndRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want.Name, got.Name)
 	assert.Equal(t, want.City, got.City)
+	assert.Equal(t, want.PaymentTermDays, got.PaymentTermDays)
 }
 
 func TestOtherTenantSeesNothing(t *testing.T) {

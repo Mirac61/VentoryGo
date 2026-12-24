@@ -44,3 +44,23 @@ func TestCreate_UnknownCustomerCreatesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, all)
 }
+
+func TestUpdate_CustomerIDReplacesRecipient(t *testing.T) {
+	s := newTestService()
+	want := Contact{Name: "Kunde AG"}
+	s.UseCustomers(stubCustomers{testTenant + "/c1": want})
+	draft := seedDraftInvoice(t, s)
+
+	patched, err := s.PartialUpdate(draft.ID, InvoicePatch{CustomerID: new("c1")}, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, want, patched.Recipient)
+
+	replacement := draftInvoice()
+	replacement.CustomerID = "c1"
+	replaced, err := s.Update(draft.ID, replacement, testTenant)
+	require.NoError(t, err)
+	assert.Equal(t, want, replaced.Recipient)
+
+	_, err = s.PartialUpdate(draft.ID, InvoicePatch{CustomerID: new("missing")}, testTenant)
+	assert.ErrorIs(t, err, ErrNotFound)
+}

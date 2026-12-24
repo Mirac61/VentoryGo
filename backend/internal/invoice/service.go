@@ -41,6 +41,13 @@ func (s *Service) UseCustomers(customers CustomerLookup) {
 	s.customers = customers
 }
 
+func (s *Service) customerContact(id, tenantID string) (Contact, error) {
+	if s.customers == nil {
+		return Contact{}, errors.New("customer lookup not configured")
+	}
+	return s.customers.Contact(id, tenantID)
+}
+
 func (s *Service) GetTenantProfile(tenantID string) (Issuer, error) {
 	return s.repo.GetTenantProfile(tenantID)
 }
@@ -214,10 +221,7 @@ func (s *Service) Create(invoice Invoice, tenantID string) (Invoice, error) {
 		invoice.Currency = "EUR"
 	}
 	if invoice.CustomerID != "" {
-		if s.customers == nil {
-			return Invoice{}, errors.New("customer lookup not configured")
-		}
-		recipient, err := s.customers.Contact(invoice.CustomerID, tenantID)
+		recipient, err := s.customerContact(invoice.CustomerID, tenantID)
 		if err != nil {
 			return Invoice{}, err
 		}
@@ -312,6 +316,13 @@ func (s *Service) Delete(id string, tenantID string) error {
 }
 
 func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoice, error) {
+	if replacement.CustomerID != "" {
+		recipient, err := s.customerContact(replacement.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		replacement.Recipient = recipient
+	}
 	mutate := func(invoice Invoice, _ NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
@@ -359,6 +370,13 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 }
 
 func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) (Invoice, error) {
+	if patch.CustomerID != nil && *patch.CustomerID != "" {
+		recipient, err := s.customerContact(*patch.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		patch.Recipient = &recipient
+	}
 	mutate := func(invoice Invoice, _ NumberingLoader, _ ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable

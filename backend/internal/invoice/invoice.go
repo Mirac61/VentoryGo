@@ -12,6 +12,7 @@ type InvoicePatch struct {
 	Items        *[]LineItem `json:"items" binding:"omitempty,min=1,dive"`
 	Notes        *string     `json:"notes"`
 	VatExempt    *bool       `json:"vatExempt"`
+	CustomerID   *string     `json:"customerId"`
 }
 
 type InvoiceStatus string
@@ -42,7 +43,7 @@ type Invoice struct {
 	VATAmount     Money               `json:"vatAmount"`
 	GrossTotal    Money               `json:"grossTotal"`
 	LegalNotices  []string            `json:"legalNotices"`
-	// CustomerID is input only: Create copies the customer into Recipient, so later
+	// CustomerID is input only: Create and Update copy the customer into Recipient, so later
 	// customer edits or deletions leave the invoice alone.
 	CustomerID        string `json:"customerId,omitempty"`
 	Notes             string `json:"notes"`

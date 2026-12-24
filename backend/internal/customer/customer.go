@@ -10,7 +10,7 @@ type Customer struct {
 	ID string `json:"id"`
 	invoice.Contact
 	VatID           string    `json:"vatId"`
-	PaymentTermDays int       `json:"paymentTermDays" binding:"gte=0"`
+	PaymentTermDays *int      `json:"paymentTermDays" binding:"omitempty,gte=0,lte=365"` // nil: not set
 	CreatedAt       time.Time `json:"createdAt"`
 	TenantID        string    `json:"-"`
 	CreatedBy       string    `json:"-"`
@@ -18,8 +18,8 @@ type Customer struct {
 
 type ListQuery struct {
 	Search   string `form:"search"`
-	Page     int    `form:"page"`
-	PageSize int    `form:"pageSize"`
+	Page     int    `form:"page,default=1" binding:"gte=1,lte=1000000"`
+	PageSize int    `form:"pageSize,default=25" binding:"gte=1"`
 }
 
 type ListResult struct {
