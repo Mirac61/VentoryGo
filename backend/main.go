@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/Mirac61/VentoryGo/backend/internal/auth"
+	"github.com/Mirac61/VentoryGo/backend/internal/customer"
 	"github.com/Mirac61/VentoryGo/backend/internal/db"
 	"github.com/Mirac61/VentoryGo/backend/internal/invoice"
 	"github.com/Mirac61/VentoryGo/backend/internal/invoice/pdf"
@@ -41,6 +42,9 @@ func main() {
 	handler := invoice.NewHandler(service, func(inv invoice.Invoice) ([]byte, error) {
 		return pdf.Generate(inv, pdf.Default)
 	})
+	customerService := customer.NewService(customer.NewPostgresRepository(pool))
+	service.UseCustomers(customerService)
+	customerHandler := customer.NewHandler(customerService)
 	hashConcurrency, err := auth.HashConcurrencyFromEnv()
 	if err != nil {
 		log.Fatalf("invalid hash concurrency: %v", err)
@@ -64,7 +68,7 @@ func main() {
 	}
 	authHandler := auth.NewHandler(authService, cookieSecure, rateLimits)
 
-	r := newRouter(handler, authHandler, sessionStore, membershipStore, sessionTTL, cookieSecure)
+	r := newRouter(handler, customerHandler, authHandler, sessionStore, membershipStore, sessionTTL, cookieSecure)
 
 	if err := setTrustedProxies(r, os.Getenv("TRUSTED_PROXIES")); err != nil {
 		log.Fatalf("invalid TRUSTED_PROXIES: %v", err)

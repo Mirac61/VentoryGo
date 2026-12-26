@@ -139,6 +139,23 @@ Alle Endpunkte unter `/api/invoices`:
 | DELETE | `/:id` | Löschen (nur Drafts) |
 | POST | `/:id/issue` | Rechnungsnummer vergeben, Status → `issued`, danach eingefroren |
 
+`POST /`, `PUT /:id` und `PATCH /:id` nehmen optional `customerId`. Die Kundendaten werden
+dann in `recipient` kopiert und gehen einem mitgeschickten `recipient` vor. Spätere Änderungen
+am Kunden ändern die Rechnung nicht.
+
+Kunden des aktiven Mandanten unter `/api/customers`:
+
+| Methode | Pfad | Beschreibung |
+|---|---|---|
+| POST | `/` | Kunde anlegen, `name` ist Pflicht |
+| GET | `/` | Liste nach Name: `search`, `page` (ab 1), `pageSize` (Standard 25, maximal 100) |
+| GET | `/:id` | Einzelner Kunde |
+| PUT | `/:id` | Komplett ersetzen |
+| DELETE | `/:id` | Löschen, Rechnungen bleiben unverändert |
+
+Die Liste antwortet mit `data`, `page`, `pageSize`, `totalCount`. `paymentTermDays` ist
+optional (0 bis 365), `null` heißt nicht gesetzt.
+
 Firmenprofil des aktiven Mandanten:
 
 | Methode | Pfad | Beschreibung |
@@ -166,16 +183,19 @@ Jede Fehlerantwort folgt einem einheitlichen Format:
 | Status | Code | Bedeutung |
 |---|---|---|
 | 400 | `INVALID_BODY` | Body ist kein valides JSON |
+| 400 | `INVALID_QUERY` | Ungültiger Filter- oder Seitenwert |
 | 401 | `UNAUTHENTICATED` | Kein oder ungültiger Session-Cookie |
 | 401 | `INVALID_CREDENTIALS` | E-Mail oder Passwort falsch (kein Unterschied nach Ursache) |
 | 401 | `SESSION_EXPIRED` | Session existiert nicht mehr |
 | 404 | `USER_NOT_FOUND` | Nutzer nicht gefunden |
 | 404 | `INVOICE_NOT_FOUND` | Rechnung nicht gefunden |
+| 404 | `CUSTOMER_NOT_FOUND` | Kunde nicht gefunden |
 | 409 | `EMAIL_TAKEN` | E-Mail ist bereits registriert |
 | 409 | `INVOICE_NOT_DELETABLE` | Nur Drafts sind löschbar |
 | 409 | `INVOICE_NOT_EDITABLE` | Nur Drafts sind änderbar |
 | 409 | `INVOICE_INVALID_TRANSITION` | Statuswechsel nicht erlaubt |
 | 422 | `VALIDATION_FAILED` | Body verletzt Feldregeln, Details in `fields` |
+| 422 | `CUSTOMER_INVALID` | Kundenname fehlt |
 | 422 | `INVOICE_INVALID` | Pflichtfelder fürs Anlegen fehlen |
 | 422 | `INVOICE_INCOMPLETE` | Pflichtfelder fürs Ausstellen fehlen, Details in `fields` |
 | 429 | `RATE_LIMITED` | Zu viele Versuche, Wartezeit in Sekunden im Header `Retry-After` |

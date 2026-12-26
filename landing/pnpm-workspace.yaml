@@ -1,0 +1,3 @@
+# CVE-2026-145164/5: drop once css-select 6 is gone from astro > svgo.
+overrides:
+  domutils: ^4.1.0

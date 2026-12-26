@@ -1,6 +1,7 @@
 package invoice
 
 import (
+	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -20,14 +21,31 @@ type invoiceRepository interface {
 	UpdateTenantProfile(tenantID string, profile Issuer) error
 }
 
+// CustomerLookup lives here because the customer package imports this one.
+type CustomerLookup interface {
+	Contact(id, tenantID string) (Contact, error)
+}
+
 type Service struct {
-	repo invoiceRepository
+	repo      invoiceRepository
+	customers CustomerLookup
 
 	now func() time.Time
 }
 
 func NewService(repo invoiceRepository) *Service {
 	return &Service{repo: repo, now: time.Now}
+}
+
+func (s *Service) UseCustomers(customers CustomerLookup) {
+	s.customers = customers
+}
+
+func (s *Service) customerContact(id, tenantID string) (Contact, error) {
+	if s.customers == nil {
+		return Contact{}, errors.New("customer lookup not configured")
+	}
+	return s.customers.Contact(id, tenantID)
 }
 
 func (s *Service) GetTenantProfile(tenantID string) (Issuer, error) {
@@ -202,6 +220,14 @@ func (s *Service) Create(invoice Invoice, tenantID string) (Invoice, error) {
 	if invoice.Currency == "" {
 		invoice.Currency = "EUR"
 	}
+	if invoice.CustomerID != "" {
+		recipient, err := s.customerContact(invoice.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		invoice.Recipient = recipient
+		invoice.CustomerID = ""
+	}
 	if invoice.Sender.isEmpty() {
 		profile, err := s.repo.GetTenantProfile(tenantID)
 		if err != nil {
@@ -290,12 +316,20 @@ func (s *Service) Delete(id string, tenantID string) error {
 }
 
 func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoice, error) {
+	if replacement.CustomerID != "" {
+		recipient, err := s.customerContact(replacement.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		replacement.Recipient = recipient
+	}
 	mutate := func(invoice Invoice, _ NumberingLoader, loadProfile ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
 		}
 
 		replacement.ID = invoice.ID
+		replacement.CustomerID = ""
 		replacement.InvoiceNumber = invoice.InvoiceNumber
 		replacement.Status = invoice.Status
 		replacement.CreatedAt = invoice.CreatedAt
@@ -336,6 +370,13 @@ func (s *Service) Update(id string, replacement Invoice, tenantID string) (Invoi
 }
 
 func (s *Service) PartialUpdate(id string, patch InvoicePatch, tenantID string) (Invoice, error) {
+	if patch.CustomerID != nil && *patch.CustomerID != "" {
+		recipient, err := s.customerContact(*patch.CustomerID, tenantID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		patch.Recipient = &recipient
+	}
 	mutate := func(invoice Invoice, _ NumberingLoader, _ ProfileLoader) (Invoice, error) {
 		if invoice.Status != StatusDraft {
 			return Invoice{}, ErrNotUpdatable
